@@ -768,8 +768,7 @@ class TdByteWindow internal constructor(
         var totalAtAsk = s.downloadedTotal
         var nudges = 0
         var lastTotal = s.downloadedTotal
-        var lastMoveAt = clockNs()
-        var idleAsks = 0
+        val retries = IdleRetrySchedule(clockNs())
         var linkSeen = calls.linkUps.value
         // Byte 0 stuck with bytes arriving elsewhere: it was asked from byte 1, the same first
         // part without the CDN, and its bytes are read off the disk from 0.
@@ -787,10 +786,11 @@ class TdByteWindow internal constructor(
             val total = s.downloadedTotal
             if (total != lastTotal) {
                 lastTotal = total
-                lastMoveAt = clockNs()
+                retries.progress(clockNs())
             }
             val linkNow = calls.linkUps.value
-            val idleMs = (clockNs() - lastMoveAt) / 1_000_000
+            val nowNs = clockNs()
+            val idleMs = retries.quietMs(nowNs)
             val bumped = linkNow != linkSeen
             linkSeen = linkNow
             // A bump while bytes still move is a plain re-ask, no cancel: no restart storm on a flapping link.
@@ -800,15 +800,13 @@ class TdByteWindow internal constructor(
                 requestDownloadFrom(if (fromOne) 1L else target)
             }
             val linkChanged = bumped && !moving
-            if (DownloadWindow.shouldReask(idleMs, idleAsks, linkChanged)) {
-                if (!linkChanged) idleAsks++
-                Logger.i(TAG, "No bytes at $target of file $fileId; line back or idle, asking again (${if (linkChanged) "link" else idleAsks})")
+            if (retries.due(nowNs, linkChanged)) {
+                Logger.i(TAG, "No bytes at $target of file $fileId; line back or idle, asking again (${if (linkChanged) "link" else retries.asked + 1})")
                 if (!OfflineDownloads.isDownloading(fileId)) {
                     calls.cancelDownloadFile(fileId, onlyIfPending = false)
                 }
                 requestDownloadFrom(if (fromOne) 1L else target)
-                lastMoveAt = clockNs()
-                if (linkChanged) idleAsks = 0
+                retries.sent(clockNs(), linkChanged)
             }
             if (
                 s.downloading &&
