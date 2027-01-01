@@ -13,7 +13,13 @@ for abi in arm64-v8a universal; do
   out="dist/Kaito-Media-0.0.1-$abi.apk"
   "$tools/apksigner" sign --key "$SIGN_DIR/key.der" --cert "$SIGN_DIR/cert.der" --out "$out" "unsigned/$abi.apk"
   "$tools/apksigner" verify --verbose --print-certs "$out" > "$SIGN_DIR/check"
-  grep -Fx "Signer #1 certificate SHA-256 digest: $fingerprint" "$SIGN_DIR/check"
+  # Build Tools 37 prefixes the signer with the signature scheme.
+  grep -Fx 'Number of signers: 1' "$SIGN_DIR/check"
+  actual="$(awk '/ certificate SHA-256 digest: / {print $NF}' "$SIGN_DIR/check" | sort -u)"
+  if [[ "$actual" != "$fingerprint" ]]; then
+    echo "APK signer digest mismatch" >&2
+    exit 1
+  fi
   "$tools/zipalign" -c -P 16 4 "$out"
   "$tools/aapt" dump badging "$out" > "$SIGN_DIR/badging"
   grep -F "package: name='io.github.qxjsb.kaitomedia' versionCode='199' versionName='0.0.1'" "$SIGN_DIR/badging"
