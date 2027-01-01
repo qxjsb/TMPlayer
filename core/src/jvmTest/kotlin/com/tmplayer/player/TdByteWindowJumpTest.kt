@@ -87,6 +87,36 @@ class TdByteWindowJumpTest {
     }
 
     @Test
+    fun `stale polls after a jump do not repeat the request`() = runBlocking {
+        val td = CdnTd(disk.path)
+        val id = 177
+        val stale = td.getFile(id)
+        val delayed = object : TdFileCalls by td {
+            var remaining = 4
+
+            override suspend fun getFile(fileId: Int): TdCallResult<TdFile> {
+                if (td.calls.isNotEmpty() && remaining > 0) {
+                    remaining--
+                    return stale
+                }
+                return td.getFile(fileId)
+            }
+
+            override suspend fun getFileDownloadedPrefixSize(fileId: Int, offset: Long): Long =
+                if (remaining > 0) 0L else td.getFileDownloadedPrefixSize(fileId, offset)
+        }
+        val window = open(delayed, id, tickMs = 1)
+        try {
+            val far = 100L * MB
+            assertEquals(MB, withTimeout(10_000) { window.awaitBytesAt(far) })
+            assertEquals(0, delayed.remaining)
+            assertEquals(listOf("ask $far"), td.calls.toList())
+        } finally {
+            window.close()
+        }
+    }
+
+    @Test
     fun `a far jump from a download begun at 0 cancels before it asks`() = runBlocking {
         val td = CdnTd(disk.path)
         val window = open(td, 77)
