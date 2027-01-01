@@ -12320,6 +12320,7 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
                         if (shown || nextUpCard?.isShown == true) {
                             val preload = next.onDevice || NextEpisodeBudget.allows(
                                 exo.bufferedPosition, position, duration, exo.playbackParameters.speed, exo.isPlaying,
+                                active = !shown && preloadingId == next.id,
                             )
                             val desired = if (preload) next.id else null
                             if (shown || desired != preloadingId) {

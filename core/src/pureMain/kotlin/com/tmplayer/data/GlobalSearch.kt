@@ -915,6 +915,7 @@ object GlobalSearch {
      */
     fun matchesLocally(item: MediaItem, query: SearchQuery, names: List<String> = emptyList()): Boolean {
         query.captionTag?.let { return it.matches(item.caption) }
+        if (!query.filterOnly && query.text.any(::isCjk) && item.caption.contains(query.text, ignoreCase = true)) return true
         val prepared = query.prepared
         if (query.filterOnly) return Fuzzy.score(item.searchFolded, prepared) > 0
         if (prepared.words.isEmpty()) return false

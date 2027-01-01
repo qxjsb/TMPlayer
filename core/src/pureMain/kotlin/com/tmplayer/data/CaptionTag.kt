@@ -18,7 +18,7 @@ internal class CaptionTag private constructor(private val name: String) {
     }
 
     companion object {
-        private fun part(c: Char) = c == '_' || c.isLetterOrDigit() ||
+        fun part(c: Char) = c == '_' || c.isLetterOrDigit() ||
             c.category == CharCategory.NON_SPACING_MARK || c.category == CharCategory.COMBINING_SPACING_MARK
 
         fun parse(text: String): CaptionTag? {
