@@ -455,6 +455,13 @@ internal fun PhoneSearchScreen(
                 )
             }
 
+            if (!kidsLocked && !picks.on && !state.chatsFirst) {
+                BotSearchButton(query, state.groups, onPlayVideo) { words ->
+                    onText(TextFieldValue(words, TextRange(words.length)))
+                    onSubmit()
+                }
+            }
+
             // While videos are ticked the bar takes the field's place, where the thumb is.
             if (picks.on) {
                 keyboard?.hide()

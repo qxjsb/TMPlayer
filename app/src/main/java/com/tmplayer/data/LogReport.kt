@@ -10,6 +10,7 @@ import com.tmplayer.platform.Logger
 import com.tmplayer.player.DecoderLister
 import com.tmplayer.player.LastVideoCodec
 import com.tmplayer.player.PlaybackMarks
+import com.tmplayer.player.PlaybackWindowSummary
 import com.tmplayer.player.StutterVerdict
 import com.tmplayer.player.TraceFacts
 import com.tmplayer.player.TraceFile
@@ -53,7 +54,7 @@ object LogReport {
     /** The playback trace's sessions as blocks of lines, oldest first. */
     fun sessionBlocks(file: File): List<List<String>> = TraceFile(file).read().map { session ->
         val verdict = StutterVerdict.classify(session.samples).name.lowercase()
-        listOf("Session started ${FileLogSink.stamp(session.startedAtMs)}, ${session.samples.size} reading(s), verdict $verdict") +
+        listOf("Session started ${FileLogSink.stamp(session.startedAtMs)}, ${session.samples.size} reading(s), verdict $verdict${PlaybackWindowSummary.suffix(session.samples)}") +
             TraceFacts.lines(session.facts, session.hops) +
             TraceText.lines(session.samples)
     }
