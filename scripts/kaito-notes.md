@@ -9,3 +9,5 @@
 多数安卓手机请选择 arm64-v8a。老款 ARM 设备可选 universal。首次使用需在手机上输入自己在 https://my.telegram.org/apps 申请的 API ID 和 API Hash。请勿向他人提供登录验证码或 API Hash。
 
 首版限量读取媒体，尚未实现全量历史索引。无原帖的部分内联结果仅支持预览。签名证书指纹和文件 SHA-256 随包提供。
+
+本版本使用 Maven Central 的 nextlib，未包含上游定制的部分老格式解码器。未在实体手机上验证 Telegram 登录及长时间播放。对应源码见 https://github.com/qxjsb/TMPlayer/tree/android-0.0.1 。
