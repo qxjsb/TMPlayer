@@ -10,6 +10,13 @@ class RebufferTargetTest {
     private val video = 1_000_000L
 
     @Test
+    fun secondStallWithNoHeadroom() {
+        for (line in listOf(1L, video)) assertEquals(6_000L, RebufferTarget.ms(line, video, 1))
+        for (line in listOf(0L, video + 1)) assertEquals(4_000L, RebufferTarget.ms(line, video, 1))
+        assertEquals(4_000L, RebufferTarget.ms(video, Long.MAX_VALUE, 1))
+    }
+
+    @Test
     fun theTable() {
         fun row(line: Long) = (0..3).map { RebufferTarget.ms(line, video, it) }
         assertEquals(listOf(1_500L, 4_000L, 8_000L, 8_000L), row(2 * video))
