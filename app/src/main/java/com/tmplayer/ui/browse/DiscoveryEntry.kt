@@ -17,6 +17,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.tmplayer.data.*
 import com.tmplayer.ui.components.MediaArt
+import com.tmplayer.ui.components.TmFilterChip
+import com.tmplayer.ui.components.SkeletonBox
+import com.tmplayer.ui.components.rememberShimmer
 import com.tmplayer.ui.i18n.LocalStrings
 import kotlinx.coroutines.CancellationException
 
@@ -29,7 +32,7 @@ internal fun DiscoveryEntry(
     val s = LocalStrings.current
     val owner = Accounts.stamp
     var open by remember(owner) { mutableStateOf(false) }
-    FilledTonalButton(onClick = { open = true }, modifier = modifier.fillMaxWidth()) {
+    com.tmplayer.ui.components.PressTonalButton(onClick = { open = true }, modifier = modifier.fillMaxWidth()) {
         Text(s.settingsLibrary + "  ·  " + s.setupRecommended + "  /  #")
     }
     if (!open) return
@@ -101,26 +104,26 @@ private fun DiscoveryPage(
             TextButton(onClick = close) { Text(s.commonClose) }
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { FilterChip(!sections && !links && ranked, {
+            item { TmFilterChip(!sections && !links && ranked, {
                 sections = false
                 links = false
                 ranked = true
                 tag = null
             }, { Text(s.setupRecommended) }) }
             if (tags.isNotEmpty()) {
-                item { FilterChip(sections, { sections = !sections }, { Text("# · " + tags.size) }) }
+                item { TmFilterChip(sections, { sections = !sections }, { Text("# · " + tags.size) }) }
             }
-            item { FilterChip(!sections && !links && !ranked, {
+            item { TmFilterChip(!sections && !links && !ranked, {
                 sections = false
                 links = false
                 ranked = false
                 tag = null
             }, { Text(s.browseSortRecent) }) }
             if (!feed?.photos.isNullOrEmpty()) {
-                item { FilterChip(!sections && links, { sections = false; links = !links; tag = null }, { Text("↗ " + s.downloadsSaveToGalleryPhotos) }) }
+                item { TmFilterChip(!sections && links, { sections = false; links = !links; tag = null }, { Text("↗ " + s.downloadsSaveToGalleryPhotos) }) }
             }
             items(tags, key = { it.first }) { (name, count) ->
-                FilterChip(!sections && tag == name, { sections = false; links = false; tag = if (tag == name) null else name }, { Text("$name · $count") })
+                TmFilterChip(!sections && tag == name, { sections = false; links = false; tag = if (tag == name) null else name }, { Text("$name · $count") })
             }
         }
         Row(Modifier.fillMaxWidth().weight(1f)) {
@@ -135,7 +138,7 @@ private fun DiscoveryPage(
             Spacer(Modifier.width(8.dp))
             when {
                 failed -> TextButton(onClick = { links = false; retry++ }) { Text(s.commonTryAgain) }
-                feed == null -> LinearProgressIndicator(Modifier.weight(1f))
+                feed == null -> SkeletonBox(rememberShimmer(), Modifier.weight(1f).height(36.dp))
                 sections && tags.isNotEmpty() -> LazyVerticalStaggeredGrid(
                     columns = StaggeredGridCells.Fixed(2),
                     modifier = Modifier.weight(1f).fillMaxHeight(),

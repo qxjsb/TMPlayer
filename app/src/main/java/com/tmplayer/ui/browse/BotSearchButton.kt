@@ -14,6 +14,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.tmplayer.data.*
 import com.tmplayer.ui.components.MediaArt
+import com.tmplayer.ui.components.PressButton
+import com.tmplayer.ui.components.TmFilterChip
+import com.tmplayer.ui.components.SkeletonBox
+import com.tmplayer.ui.components.rememberShimmer
 import com.tmplayer.ui.i18n.LocalStrings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -156,8 +160,8 @@ private fun BotPanel(
                     AssistChip(onClick = { close(); searchChats(words) }, label = { Text(s.browseSearchChats) },
                         enabled = !busy && words.isNotEmpty())
                 }
-                item { FilterChip(inline, { inline = true }, { Text("Inline") }, enabled = !busy) }
-                item { FilterChip(!inline, { inline = false }, { Text(s.detailRoundChat) }, enabled = !busy) }
+                item { TmFilterChip(inline, { if (!busy) inline = true }, { Text("Inline") }) }
+                item { TmFilterChip(!inline, { if (!busy) inline = false }, { Text(s.detailRoundChat) }) }
             }
         }
         item {
@@ -171,7 +175,7 @@ private fun BotPanel(
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { confirm = true }, enabled = ready) {
+                PressButton(onClick = { confirm = true }, enabled = ready) {
                     Text(if (inline) s.commonSearch else s.feedbackSend)
                 }
                 if (receipt != null) TextButton(onClick = { request() }, enabled = ready) { Text(s.commonRefresh) }
@@ -180,7 +184,7 @@ private fun BotPanel(
                 }
             }
             if (receipt != null && !busy) Text("@${receipt?.name} · " + s.commonRefresh)
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (busy) SkeletonBox(rememberShimmer(), Modifier.fillMaxWidth().height(56.dp))
             if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
         }
         item {
@@ -215,7 +219,7 @@ private fun BotPanel(
             }
         }
         if (next.isNotEmpty() && rows.size < 200) item {
-            Button(onClick = { request(offset = next) }, enabled = ready) { Text(s.commonMore) }
+            PressButton(onClick = { request(offset = next) }, enabled = ready) { Text(s.commonMore) }
         }
     }
     if (confirm) AlertDialog(
