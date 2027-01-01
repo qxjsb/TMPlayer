@@ -315,7 +315,7 @@ internal fun HomePane(
     if (rows.isEmpty()) {
         Column(Modifier.fillMaxSize()) {
             if (touch && rowsReady && topNotice == null) {
-                DiscoveryEntry(Modifier.padding(start = start, end = end, top = under), onPlayNow, onHoldMedia)
+                DiscoveryEntry(Modifier.padding(start = start, end = end + ACCOUNT_ROOM, top = under), onPlayNow, onHoldMedia)
             }
             HomeWithoutRows(
                 allOff = allOff,
@@ -953,7 +953,7 @@ internal fun HomePane(
                     }
 
                     // Right below the carousel, or at the top of the rows without one.
-                    if (touch && topNotice == null) {
+                    if (touch && !touchLandscape && topNotice == null) {
                         item(key = "discovery-library", contentType = "discovery-library") {
                             DiscoveryEntry(Modifier.padding(start = start, end = rowEnd), onPlayNow, onHoldMedia)
                         }
@@ -1423,6 +1423,11 @@ internal fun HomePane(
                                 modifier = Modifier.padding(top = 16.dp), found = keepPlace.found, offer = keepPlace.offer,
                                 onUseOffer = keepPlace::useOffer, offerGate = offerGate, onSeen = keepPlace::shown,
                             )
+                        }
+                    }
+                    if (touchLandscape && topNotice == null) {
+                        item(key = "discovery-library", contentType = "discovery-library") {
+                            DiscoveryEntry(Modifier.padding(start = start, end = rowEnd), onPlayNow, onHoldMedia)
                         }
                     }
                     item(key = EDIT_HOME_KEY, contentType = EDIT_HOME_KEY) {

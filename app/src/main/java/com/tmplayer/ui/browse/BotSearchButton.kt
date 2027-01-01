@@ -142,7 +142,7 @@ private fun BotPanel(
     }
     LazyColumn(
         Modifier.fillMaxSize().systemBarsPadding().imePadding(),
-        contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -184,7 +184,7 @@ private fun BotPanel(
                 }
             }
             if (receipt != null && !busy) Text("@${receipt?.name} · " + s.commonRefresh)
-            if (busy) SkeletonBox(rememberShimmer(), Modifier.fillMaxWidth().height(56.dp))
+            if (busy) SkeletonBox(rememberShimmer(), Modifier.fillMaxWidth().height(48.dp))
             if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
         }
         item {

@@ -33,7 +33,7 @@ internal fun DiscoveryEntry(
     val owner = Accounts.stamp
     var open by remember(owner) { mutableStateOf(false) }
     com.tmplayer.ui.components.PressTonalButton(onClick = { open = true }, modifier = modifier.fillMaxWidth()) {
-        Text(s.settingsLibrary + "  ·  " + s.setupRecommended + "  /  #")
+        Text(s.settingsLibrary + "  ·  #", maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
     if (!open) return
     val gate by ChatGate.browsing.collectAsState()
@@ -97,7 +97,7 @@ private fun DiscoveryPage(
     val photos = remember(feed, tag) {
         feed?.photos.orEmpty().filter { p -> tag?.let { DiscoveryRules.matches(p.caption, it) } ?: true }
     }
-    Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 10.dp)) {
+    Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Text(titles[selected] ?: s.settingsLibrary, Modifier.weight(1f), maxLines = 1,
                 overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
@@ -127,7 +127,7 @@ private fun DiscoveryPage(
             }
         }
         Row(Modifier.fillMaxWidth().weight(1f)) {
-            LazyColumn(Modifier.width(86.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            LazyColumn(Modifier.width(88.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
                     ChannelButton(s.browseFilterAll, selected == null) { selected = null }
                 }
@@ -138,7 +138,7 @@ private fun DiscoveryPage(
             Spacer(Modifier.width(8.dp))
             when {
                 failed -> TextButton(onClick = { links = false; retry++ }) { Text(s.commonTryAgain) }
-                feed == null -> SkeletonBox(rememberShimmer(), Modifier.weight(1f).height(36.dp))
+                feed == null -> SkeletonBox(rememberShimmer(), Modifier.weight(1f).height(40.dp))
                 sections && tags.isNotEmpty() -> LazyVerticalStaggeredGrid(
                     columns = StaggeredGridCells.Fixed(2),
                     modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -153,7 +153,7 @@ private fun DiscoveryPage(
                         }) {
                             val example = feed?.videos?.firstOrNull { DiscoveryRules.matches(it.caption, name) }
                             if (example != null) VideoThumbArt(example, modifier = Modifier.fillMaxWidth().aspectRatio(1.4f))
-                            Text("$name · $count", Modifier.padding(10.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text("$name · $count", Modifier.padding(12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -163,7 +163,7 @@ private fun DiscoveryPage(
                         columns = StaggeredGridCells.Fixed(2),
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalItemSpacing = 10.dp,
+                        verticalItemSpacing = 12.dp,
                         contentPadding = PaddingValues(bottom = 24.dp),
                     ) {
                         items(videos, key = { "v${it.id}" }) { video ->
@@ -233,7 +233,7 @@ private fun ChannelButton(title: String, selected: Boolean, choose: () -> Unit) 
         shape = MaterialTheme.shapes.medium,
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
     ) {
-        Text(title, Modifier.padding(10.dp), maxLines = 3, overflow = TextOverflow.Ellipsis,
+        Text(title, Modifier.padding(12.dp), maxLines = 3, overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.labelLarge)
     }
 }
