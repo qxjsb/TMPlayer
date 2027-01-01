@@ -313,22 +313,27 @@ internal fun HomePane(
     }
     val sponsorCard = hintsOn && !fastCard && !playCard && sponsor != null && sponsor.available && com.tmplayer.data.SponsorPlace.Home in sponsor.cards
     if (rows.isEmpty()) {
-        HomeWithoutRows(
-            allOff = allOff,
-            under = under,
-            start = start,
-            touch = touch,
-            tvHeader = tvHeader,
-            rowsReady = rowsReady,
-            fromSaved = fromSaved,
-            allWatched = allWatched,
-            noNetwork = noNetwork,
-            mayTakeFocus = mayTakeFocus,
-            onRefresh = onRefresh,
-            onOpenSection = onOpenSection,
-            onOpenHomeSettings = onOpenHomeSettings,
-            fastCard = fastCard,
-        )
+        Column(Modifier.fillMaxSize()) {
+            if (touch && rowsReady && topNotice == null) {
+                DiscoveryEntry(Modifier.padding(start = start, end = end, top = under), onPlayNow, onHoldMedia)
+            }
+            HomeWithoutRows(
+                allOff = allOff,
+                under = under,
+                start = start,
+                touch = touch,
+                tvHeader = tvHeader,
+                rowsReady = rowsReady,
+                fromSaved = fromSaved,
+                allWatched = allWatched,
+                noNetwork = noNetwork,
+                mayTakeFocus = mayTakeFocus,
+                onRefresh = onRefresh,
+                onOpenSection = onOpenSection,
+                onOpenHomeSettings = onOpenHomeSettings,
+                fastCard = fastCard,
+            )
+        }
         return
     }
     // Recently added is the featured carousel at the top as well as a row, on a phone and a
@@ -948,6 +953,11 @@ internal fun HomePane(
                     }
 
                     // Right below the carousel, or at the top of the rows without one.
+                    if (touch && topNotice == null) {
+                        item(key = "discovery-library", contentType = "discovery-library") {
+                            DiscoveryEntry(Modifier.padding(start = start, end = rowEnd), onPlayNow, onHoldMedia)
+                        }
+                    }
                     if ((fastCard || playCard) && !movedHero) {
                         item(key = FAST_KEY, contentType = FAST_KEY) {
                             if (fastCard) HomeFastModeCard(start, if (touch) rowEnd else end) else HomePlayCard(start, if (touch) rowEnd else end)

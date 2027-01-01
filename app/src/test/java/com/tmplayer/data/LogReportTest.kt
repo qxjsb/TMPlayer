@@ -29,6 +29,8 @@ class LogReportTest {
         assertEquals(2, blocks.size)
         assertTrue(blocks[0][0].startsWith("Session started 2023-11-14"))
         assertTrue("1 reading(s)" in blocks[0][0])
+        assertTrue("sampledMs=5000" in blocks[0][0])
+        assertTrue("sampledMs=10000" in blocks[1][0])
         assertEquals(2, blocks[0].size)
         assertTrue("decoder=c2.qti.avc.decoder" in blocks[0][1])
         assertEquals(3, blocks[1].size)

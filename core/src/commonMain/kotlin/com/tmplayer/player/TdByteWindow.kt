@@ -768,12 +768,12 @@ class TdByteWindow internal constructor(
         var totalAtAsk = s.downloadedTotal
         var nudges = 0
         var lastTotal = s.downloadedTotal
-        var lastMoveAt = clockNs()
-        var idleAsks = 0
+        val retries = IdleRetrySchedule(clockNs())
         var linkSeen = calls.linkUps.value
         // Byte 0 stuck with bytes arriving elsewhere: it was asked from byte 1, the same first
         // part without the CDN, and its bytes are read off the disk from 0.
         var fromOne = false
+        val restart = RestartGuard()
         var nudgedAt: Long? = null
         // When this wait began, or its last nudge: what the bytes elsewhere are counted from.
         var countedSinceNs = clockNs()
@@ -787,10 +787,11 @@ class TdByteWindow internal constructor(
             val total = s.downloadedTotal
             if (total != lastTotal) {
                 lastTotal = total
-                lastMoveAt = clockNs()
+                retries.progress(clockNs())
             }
             val linkNow = calls.linkUps.value
-            val idleMs = (clockNs() - lastMoveAt) / 1_000_000
+            val nowNs = clockNs()
+            val idleMs = retries.quietMs(nowNs)
             val bumped = linkNow != linkSeen
             linkSeen = linkNow
             // A bump while bytes still move is a plain re-ask, no cancel: no restart storm on a flapping link.
@@ -798,20 +799,21 @@ class TdByteWindow internal constructor(
             if (bumped && moving) {
                 Logger.i(TAG, "Line back while file $fileId still moves; asking again from $target")
                 requestDownloadFrom(if (fromOne) 1L else target)
+                restart.sent(clockNs())
             }
             val linkChanged = bumped && !moving
-            if (DownloadWindow.shouldReask(idleMs, idleAsks, linkChanged)) {
-                if (!linkChanged) idleAsks++
-                Logger.i(TAG, "No bytes at $target of file $fileId; line back or idle, asking again (${if (linkChanged) "link" else idleAsks})")
+            if (retries.due(nowNs, linkChanged)) {
+                Logger.i(TAG, "No bytes at $target of file $fileId; line back or idle, asking again (${if (linkChanged) "link" else retries.asked + 1})")
                 if (!OfflineDownloads.isDownloading(fileId)) {
                     calls.cancelDownloadFile(fileId, onlyIfPending = false)
                 }
                 requestDownloadFrom(if (fromOne) 1L else target)
-                lastMoveAt = clockNs()
-                if (linkChanged) idleAsks = 0
+                restart.sent(clockNs())
+                retries.sent(clockNs(), linkChanged)
             }
             if (
                 s.downloading &&
+                restart.ready(nowNs) &&
                 clockNs() >= nudgeAt &&
                 s.downloadedTotal - totalAtAsk >= NUDGE_ELSEWHERE_BYTES &&
                 !closingIn(known, target, climbedAt)
@@ -840,14 +842,12 @@ class TdByteWindow internal constructor(
                 requestDownloadFrom(from)
                 if (from == 1L) playhead?.fromStart = false
                 nudgedAt = clockNs()
+                restart.sent(nudgedAt)
                 nudgeAt = nudgedAt + NUDGE_AFTER_MS * 1_000_000
                 countedSinceNs = nudgedAt
                 totalAtAsk = s.downloadedTotal
             }
-            // The nudge's cancel makes the download look stopped until TDLib tells of the new ask:
-            // restarting on that asked twice for one nudge.
-            val settling = nudgedAt != null && clockNs() - nudgedAt < NUDGE_SETTLE_MS * 1_000_000
-            if (!fromOne && !settling && DownloadWindow.needsRestart(
+            if (!fromOne && restart.ready(nowNs) && DownloadWindow.needsRestart(
                     position = target,
                     downloadOffset = known.start,
                     downloadedPrefixSize = known.end - known.start,
@@ -857,6 +857,7 @@ class TdByteWindow internal constructor(
             ) {
                 markSeek(target)
                 jumpTo(target)
+                restart.sent(clockNs())
             }
 
             val seen = s.revision.value
@@ -1667,7 +1668,6 @@ class TdByteWindow internal constructor(
         private const val POLL_INTERVAL_MS = 1_000L
         private const val TAG = "TdDataSource"
         private const val NUDGE_AFTER_MS = 3_000L
-        private const val NUDGE_SETTLE_MS = 1_000L
         private const val REOPEN_GAP_MS = 30_000L
         private const val NUDGE_ELSEWHERE_BYTES = 2L * 1024 * 1024
     }
