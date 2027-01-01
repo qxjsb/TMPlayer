@@ -1687,6 +1687,18 @@ private fun Root() {
             return
         }
         settings.rememberChatOpened(stored.chatId)
+        // A protected list entry has only the source message. Never try a stale local file.
+        if (!stored.canBeSaved && stored.fileId == 0 && !stored.onDevice) {
+            val account = com.tmplayer.data.Accounts.stamp
+            val result = Td.lookupMedia(stored.chatId, stored.messageId)
+            if (account != com.tmplayer.data.Accounts.stamp || kidsLockRefuses(stored.chatId)) return
+            when (result) {
+                is com.tmplayer.data.MessageLookup.Found -> play(result.item, chatTitle = chatTitle)
+                is com.tmplayer.data.MessageLookup.Gone -> toast(com.tmplayer.data.GoneVideos.openMessage(result.reason))
+                com.tmplayer.data.MessageLookup.Unreachable -> toast(L.mainConnectToPlay)
+            }
+            return
+        }
         // In the Downloads folder: it plays from there, and asking Telegram first would only
         // be a wait, and offline a long one.
         if (LocalDownloads.videoFor(settings, stored.chatId, stored.messageId) != null) {

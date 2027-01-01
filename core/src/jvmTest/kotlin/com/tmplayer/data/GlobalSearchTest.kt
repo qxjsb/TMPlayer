@@ -6,6 +6,16 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 
 class GlobalSearchTest {
+    @Test
+    fun exactCaptionTagAcrossChats() {
+        val query = GlobalSearch.parse("#电影")
+        val hit = video(1, 1, "a.mp4", caption = "新作 #电影！")
+        val miss = video(2, 2, "电影.mp4", caption = "#电影节")
+        assertTrue(GlobalSearch.matchesLocally(hit, query))
+        assertFalse(GlobalSearch.matchesLocally(miss, query))
+        assertEquals(hit.id, GlobalSearch.merge(emptyList(), listOf(miss, hit), query).single().lead.id)
+    }
+
 
     private fun video(
         chatId: Long,

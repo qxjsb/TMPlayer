@@ -12269,6 +12269,7 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 autoplayNext = runCatchingCancellable { settings.autoplayNextNow() }.getOrDefault(true)
+                var preloadingId: String? = null
                 while (true) {
                     if (playing?.isPlaying == true) delay(500) else endWatchWake.receive()
                     // Whichever engine is on screen: with VLC playing, ExoPlayer is gone, and
@@ -12315,11 +12316,23 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
                     }
                     if (left in 1..lead && statusOverlay.visibility != View.VISIBLE) {
                         val label = _episodes.value.nextTag?.label ?: com.tmplayer.data.SeriesShelf.tileTitle(next)
-                        if (nextUpCard?.show(label, (until.coerceAtLeast(0) + 999) / 1000) == true) {
+                        val shown = nextUpCard?.show(label, (until.coerceAtLeast(0) + 999) / 1000) == true
+                        if (shown || nextUpCard?.isShown == true) {
+                            val preload = next.onDevice || NextEpisodeBudget.allows(
+                                exo.bufferedPosition, position, duration, exo.playbackParameters.speed, exo.isPlaying,
+                                active = !shown && preloadingId == next.id,
+                            )
+                            val desired = if (preload) next.id else null
+                            if (shown || desired != preloadingId) {
+                                preloadingId = desired
+                                if (preload) com.tmplayer.player.StreamWarmup.warm(next)
+                                WarmPlayerPool.updateNextEpisodePreload(
+                                    this@PlayerActivity, activeWarmEntry, next = next, preloadMediaSource = preload,
+                                )
+                            }
+                        }
+                        if (shown) {
                             nextUpShown = true
-                            // Its head and index, so it starts as fast as this one ends.
-                            com.tmplayer.player.StreamWarmup.warm(next)
-                            WarmPlayerPool.updateNextEpisodePreload(this@PlayerActivity, activeWarmEntry, next = next, preloadMediaSource = true)
                             // The card and the pill share a corner; the card is the offer then.
                             hideSkipPill()
                             liftCornerOffers()

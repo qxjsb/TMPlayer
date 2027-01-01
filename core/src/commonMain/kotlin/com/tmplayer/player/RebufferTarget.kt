@@ -27,6 +27,9 @@ object RebufferTarget {
     fun ms(lineBytesPerSec: Long, videoBytesPerSec: Long, stallsInLastMinute: Int): Long = when {
         !ON -> USUAL_MS
         stallsInLastMinute >= 2 -> REPEATED_MS
+        // A second interruption on a line behind the video deserves a larger reserve.
+        stallsInLastMinute == 1 && videoBytesPerSec in 1..WILD &&
+            lineBytesPerSec in 1..videoBytesPerSec -> 6_000L
         stallsInLastMinute == 1 -> USUAL_MS
         lineBytesPerSec !in 1..WILD || videoBytesPerSec !in 1..WILD -> USUAL_MS
         lineBytesPerSec >= videoBytesPerSec * 2 -> LEAST_MS

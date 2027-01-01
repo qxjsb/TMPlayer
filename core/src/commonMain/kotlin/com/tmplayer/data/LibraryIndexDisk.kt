@@ -175,7 +175,8 @@ class LibraryIndexDisk(private val base: File) {
         private const val SAVE_SETTLE_MS = 5_000L
 
         /** 20,000 videos with the longest names in any script take under this; anything bigger is not ours. */
-        private const val MAX_BYTES = 24L * 1024 * 1024
+        // v4 adds at most three UTF-8 bytes per UTF-16 code unit to each row.
+        private const val MAX_BYTES = 24L * 1024 * 1024 + 3L * CaptionIndex.LIMIT * LibraryIndex.MAX
 
         /** Long enough after a session starts for the app's own reading of the chat list. */
         private const val SWEEP_AFTER_MS = 60_000L
