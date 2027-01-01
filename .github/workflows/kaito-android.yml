@@ -1,0 +1,67 @@
+name: Kaito Android
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [publish/kaito-0.0.1]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  assemble:
+    if: github.repository == 'qxjsb/TMPlayer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: bash scripts/kaito-build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: kaito-unsigned
+          path: unsigned/*.apk
+          if-no-files-found: error
+          retention-days: 3
+  publish:
+    needs: assemble
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/publish/kaito-0.0.1' && github.repository == 'qxjsb/TMPlayer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Require passing Android tests on the exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          count=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/android-check.yml/runs?head_sha=$GITHUB_SHA&event=pull_request&status=success" --jq '.total_count')
+          test "$count" -gt 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: kaito-unsigned
+          path: unsigned
+      - run: /usr/bin/python3 -c 'import cryptography'
+      - name: Sign and verify both APKs
+        env:
+          KAITO_ANDROID_KEY: ${{ secrets.KAITO_ANDROID_KEY }}
+        run: bash scripts/kaito-sign.sh
+      - name: Check uploaded draft before publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=android-0.0.1
+          gh release create "$tag" --target "$GITHUB_SHA" --draft --title "Kaito Media 0.0.1" --notes-file scripts/kaito-notes.md dist/*.apk dist/SHA256SUMS dist/SIGNER-SHA256.txt
+          gh release download "$tag" --dir check
+          (cd check && sha256sum -c ../dist/SHA256SUMS)
+          cmp dist/SHA256SUMS check/SHA256SUMS
+          cmp dist/SIGNER-SHA256.txt check/SIGNER-SHA256.txt
+          gh release edit "$tag" --draft=false --latest

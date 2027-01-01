@@ -8,6 +8,8 @@ plugins {
     alias(libs.plugins.test.retry)
 }
 
+val kaitoBuild = providers.gradleProperty("kaitoRelease").orNull == "true"
+
 val localProps = Properties().apply {
     val f = rootProject.file("local.properties")
     if (f.exists()) f.inputStream().use { load(it) }
@@ -112,7 +114,7 @@ fun releaseVersionCode(name: String): Int {
         suffix.isEmpty() -> 99
         else -> Regex("""beta\.(\d+)""").matchEntire(suffix)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 1..98 } ?: 0
     }
-    if (major < 1 || minor > 99 || patch > 99) throw GradleException("tmVersionName $name does not fit the versionCode scheme")
+    if (major < (if (kaitoBuild) 0 else 1) || minor !in 0..99 || patch !in 0..99) throw GradleException("tmVersionName $name does not fit the versionCode scheme")
     val code = major.toLong() * 1_000_000 + minor * 10_000L + patch * 100L + stage
     if (code > 2_100_000_000L) throw GradleException("tmVersionName $name passes Google Play's versionCode ceiling")
     return code.toInt()
@@ -181,7 +183,7 @@ android {
         // update must keep it (the in-app updater and Android both refuse another id). It is taken on
         // Google Play, so the Play build (-PtmPlay=true) is org.tmplayer. -PtmApplicationId=<id>
         // overrides both.
-        applicationId = (findProperty("tmApplicationId") as String?)?.trim()?.takeIf { it.isNotEmpty() }
+        applicationId = if (kaitoBuild) "io.github.qxjsb.kaitomedia" else (findProperty("tmApplicationId") as String?)?.trim()?.takeIf { it.isNotEmpty() }
             ?: if (playBuild) "org.tmplayer" else "com.tmplayer"
         // Android 6. The floor is the highest minSdk among the libraries (TDLib's tdl-coroutines,
         // Media3, nextlib, Compose, AndroidX and the Cast framework all declare 23), so older TVs
@@ -205,8 +207,8 @@ android {
         versionName = tmVersionName
 
         // Telegram API credentials. Bring your own via local.properties (see README)
-        buildConfigField("int", "TG_API_ID", localProps.getProperty("TG_API_ID") ?: "0")
-        buildConfigField("String", "TG_API_HASH", "\"${localProps.getProperty("TG_API_HASH") ?: ""}\"")
+        buildConfigField("int", "TG_API_ID", if (kaitoBuild) "0" else localProps.getProperty("TG_API_ID") ?: "0")
+        buildConfigField("String", "TG_API_HASH", "\"${if (kaitoBuild) "" else localProps.getProperty("TG_API_HASH") ?: ""}\"")
 
         // Where an opted-in crash report goes. Empty is the normal case and the honest default:
         // with no DSN the reporting code never initialises, the Settings switch is not offered,
@@ -259,7 +261,7 @@ android {
         // The update check and the APK install that follows it, off in the F-Droid build (see
         // fdroidBuild above): F-Droid is what updates that build. Off in the Play build too (see
         // playBuild above): Play updates that one on its own.
-        buildConfigField("boolean", "UPDATE_CHECK", "${!fdroidBuild && !playBuild}")
+        buildConfigField("boolean", "UPDATE_CHECK", "${!kaitoBuild && !fdroidBuild && !playBuild}")
         // True in the Play build only (it carries the reviewer demo); no in-app update library.
         buildConfigField("boolean", "STORE_UPDATES", "$playBuild")
 
@@ -430,6 +432,7 @@ android {
     sourceSets.getByName("preview").res.directories += "src/preview/label"
     sourceSets.getByName("promo").res.directories += if (project.hasProperty("promoShots")) "src/promo/shots-label" else "src/promo/label"
 
+    if (kaitoBuild) sourceSets.getByName("release").res.directories += "src/kaito/res"
     if (fdroidBuild) {
         sourceSets.getByName("release").manifest.srcFile("src/fdroid/AndroidManifest.xml")
     }

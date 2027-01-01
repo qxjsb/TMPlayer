@@ -16,6 +16,19 @@ class ApiPairTest {
     private val other = "fedcba9876543210fedcba9876543210"
     private val builtIn = Credentials(11111, "builtinbuiltinbuiltinbuiltin0000")
 
+    @Test fun credentialFreeBuildStartsWithTheLocalPairAndReusesIt() {
+        val blank = Credentials(0, "")
+        val first = ApiPairStore.pick(blank, ApiPairRecord(), databaseOnDisk = false)
+        assertFalse(first.credentials.present)
+        val pair = checkNotNull(ApiPair.of(42, hash))
+        val chosen = first.record.copy(wanted = pair)
+        assertEquals(ApiPairOutcome.Restarting, ApiPairChoice.outcome(TdAuthorization.WaitParameters, chosen.pending))
+        val start = ApiPairStore.pick(blank, chosen, databaseOnDisk = false)
+        val again = ApiPairStore.pick(blank, start.record, databaseOnDisk = true)
+        assertEquals(Credentials(42, hash), again.credentials)
+        assertFalse(again.credentials.toString().contains(hash))
+    }
+
     @Test
     fun idAcceptsOnlyAPositiveNumberInAsciiDigits() {
         assertEquals(1234567, ApiPairRules.id("1234567"))

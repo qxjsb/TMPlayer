@@ -1342,7 +1342,7 @@ object Td {
         val chosen = pick.credentials
         if (!chosen.present) {
             _auth.value = AuthState.Failed(
-                L.errorsNoCredentials,
+                L.errorsNoCredentials, apiPair = ApiPairTrouble.Missing,
             )
             return
         }
