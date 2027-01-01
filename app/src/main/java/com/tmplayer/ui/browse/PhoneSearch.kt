@@ -292,6 +292,16 @@ internal fun PhoneSearchScreen(
     // Asked again here, so an answer of another lock or profile is not drawn even for one frame.
     val idleShown = idleRows?.takeIf { it.key.sameViewer(idleKey) }
     val browse = idleShown?.rows ?: com.tmplayer.data.SearchSuggestions.BrowseRows()
+    val indexVersion by com.tmplayer.data.LibraryIndex.version.collectAsState()
+    var tagRows by remember(idleKey.account, idleKey.chats, idleKey.kids) {
+        mutableStateOf(emptyList<Pair<String, Int>>())
+    }
+    LaunchedEffect(idleKey.account, idleKey.chats, idleKey.kids, indexVersion, query.isBlank(), library.narrowed) {
+        if (query.isBlank() && !library.narrowed) {
+            kotlinx.coroutines.delay(250)
+            tagRows = com.tmplayer.data.LibraryIndex.topTags()
+        }
+    }
     val matchedPlaceholderTitles = idleShown?.titles.orEmpty()
     val context = androidx.compose.ui.platform.LocalContext.current
     val talkBackOn = remember(context) {
@@ -327,6 +337,7 @@ internal fun PhoneSearchScreen(
                     libraryChipsItem(library)
                     emptySearch(
                         chats = if (library.narrowed) emptyList() else recentChats,
+                        tags = if (library.narrowed) emptyList() else tagRows,
                         recent = recentSearches.take(GlobalSearch.RECENT_SHOWN),
                         continueWatching = if (library.narrowed) emptyList() else continueWatching.take(CONTINUE_SHOWN),
                         continueArt = continueArt,
@@ -653,6 +664,7 @@ private enum class FieldEnd { Clear, Voice, None }
 @OptIn(ExperimentalFoundationApi::class)
 private fun androidx.compose.foundation.lazy.LazyListScope.emptySearch(
     chats: List<ChatSummary>,
+    tags: List<Pair<String, Int>>,
     recent: List<String>,
     continueWatching: List<ResumeRecord>,
     continueArt: (ResumeRecord) -> MediaItem,
@@ -668,6 +680,18 @@ private fun androidx.compose.foundation.lazy.LazyListScope.emptySearch(
     onHoldVideo: (MediaItem) -> Unit,
     onHoldShow: (ResultGroup) -> Unit,
 ) {
+    if (tags.isNotEmpty()) {
+        item(key = "caption-tags", contentType = "caption-tags") {
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(tags, key = { it.first }) { (tag, count) ->
+                    androidx.compose.material3.AssistChip(
+                        onClick = { onPick(tag) },
+                        label = { Text("$tag · $count") },
+                    )
+                }
+            }
+        }
+    }
     if (chats.isNotEmpty()) {
         item(key = "empty-chats-h", contentType = "empty-heading") { Heading(LocalStrings.current.searchChatsHeading) }
         item(key = "empty-chats", contentType = "empty-chats-row") {
