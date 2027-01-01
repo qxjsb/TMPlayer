@@ -148,6 +148,8 @@ data class SearchQuery(
 
     val isEmpty: Boolean get() = server.isEmpty()
 
+    internal val captionTag = CaptionTag.parse(text)
+
     /** What names are held to on the device, read once for all of them ([GlobalSearch.matchesLocally]). */
     internal val prepared: Fuzzy.Prepared by lazy {
         Fuzzy.prepare(if (filterOnly) server else titleWords.joinToString(" "))
@@ -439,12 +441,14 @@ object GlobalSearch {
         identity: SearchIdentity = SearchIdentity.Default,
     ): List<ResultGroup> {
         if (page.isEmpty()) return listed
-        val existing = filled(listed, page)
+        val candidates = query.captionTag?.let { tag -> page.filter { tag.matches(it.caption) } } ?: page
+        if (candidates.isEmpty()) return listed
+        val existing = filled(listed, candidates)
         // A joined video's pieces count as seen too: a later page that brings one again adds nothing.
         val seen = HashSet<String>()
         existing.forEach { group -> group.copies.forEach { copy -> seen += copy.id; copy.pieces.forEach { seen += it.id } } }
         existing.forEach { group -> group.spare.forEach { seen += it.id } }
-        val fresh = page.filter { seen.add(it.id) }
+        val fresh = candidates.filter { seen.add(it.id) }
         if (fresh.isEmpty()) return existing
 
         class Building(val key: String, val copies: MutableList<MediaItem>, val show: String?, val extra: Boolean, val old: ResultGroup?) {
@@ -910,6 +914,7 @@ object GlobalSearch {
      * [Fuzzy] folds case, accents, dots, underscores and dashes, and forgives a typo.
      */
     fun matchesLocally(item: MediaItem, query: SearchQuery, names: List<String> = emptyList()): Boolean {
+        query.captionTag?.let { return it.matches(item.caption) }
         val prepared = query.prepared
         if (query.filterOnly) return Fuzzy.score(item.searchFolded, prepared) > 0
         if (prepared.words.isEmpty()) return false
