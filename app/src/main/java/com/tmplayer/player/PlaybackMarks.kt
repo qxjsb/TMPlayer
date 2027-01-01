@@ -71,7 +71,7 @@ class PlaybackMarks(private val file: File, private val clock: () -> Long = Syst
                 val verdict = StutterVerdict.classify(mark.samples).name.lowercase()
                 // The newest reading's time is the moment of the press, give or take one interval.
                 val at = mark.samples.lastOrNull()?.atMs ?: mark.startedAtMs
-                add("Marked at ${com.tmplayer.platform.FileLogSink.stamp(at)}, ${mark.samples.size} reading(s), verdict $verdict")
+                add("Marked at ${com.tmplayer.platform.FileLogSink.stamp(at)}, ${mark.samples.size} reading(s), verdict $verdict${PlaybackWindowSummary.suffix(mark.samples)}")
                 addAll(TraceText.lines(mark.samples))
             }
         }
