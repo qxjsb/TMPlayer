@@ -431,7 +431,18 @@ object Td {
         val state = gate.withLock { lastHandled }?.let(AuthReducer::neutral)
         val outcome = ApiPairChoice.outcome(state, next.pending)
         Logger.i(TAG, "API pair chosen: ${if (pair == null) "built in" else "own"}, $outcome")
-        if (outcome == ApiPairOutcome.Restarting) startWithNewDatabase()
+        if (outcome == ApiPairOutcome.Restarting) {
+            // A fresh install without bundled credentials stopped before TDLib
+            // accepted parameters. Replay this state without destroying its client.
+            val failed = _auth.value as? AuthState.Failed
+            if (state == TdAuthorization.WaitParameters && failed?.apiPair == ApiPairTrouble.Missing &&
+                databaseDir != null && !withContext(Dispatchers.IO) { File(databaseDir, "td.binlog").exists() }
+            ) {
+                restartSignIn()
+            } else {
+                startWithNewDatabase()
+            }
+        }
         return outcome
     }
 
@@ -1342,7 +1353,7 @@ object Td {
         val chosen = pick.credentials
         if (!chosen.present) {
             _auth.value = AuthState.Failed(
-                L.errorsNoCredentials,
+                L.errorsNoCredentials, apiPair = ApiPairTrouble.Missing,
             )
             return
         }

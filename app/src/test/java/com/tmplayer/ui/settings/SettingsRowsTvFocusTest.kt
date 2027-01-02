@@ -298,6 +298,7 @@ class SettingsRowsTvFocusTest {
         assertEquals(AppTypeface.System, runBlocking { settings.typeface.first() })
         // Down leaves the row.
         press("Typeface", Key.DirectionDown)
+        rule.waitUntil(5_000) { !focused("Typeface") }
         rule.onAllNodes(row("Typeface") and isFocused()).assertCountEquals(0)
     }
 
@@ -408,6 +409,9 @@ class SettingsRowsTvFocusTest {
         focus("High contrast")
         press("High contrast", Key.Enter)
         rule.waitUntil(5_000) { runBlocking { settings.highContrast.first() } }
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(row("High contrast") and SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, androidx.compose.ui.state.ToggleableState.On)).fetchSemanticsNodes().isNotEmpty()
+        }
         rule.onNode(row("High contrast")).assertIsOn()
     }
 

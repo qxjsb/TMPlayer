@@ -239,6 +239,12 @@ fun LoginScreen(
 @Composable
 private fun FailedPane(state: AuthState.Failed, onStartOver: () -> Unit) {
     val s = LocalStrings.current
+    if (state.apiPair == com.tmplayer.data.ApiPairTrouble.Missing) {
+        // The sign-in host already owns the secure per-profile form.
+        LaunchedEffect(Unit) { com.tmplayer.ui.connect.ApiIdScreenState.open = true }
+        BigError(s.apiidHow, onRetry = { com.tmplayer.ui.connect.ApiIdScreenState.open = true })
+        return
+    }
     // The own API pair's file could not be read (HX112): Try again would fail the same way, so the
     // ways out are to enter the pair again or to start over on this device.
     if (state.apiPair == com.tmplayer.data.ApiPairTrouble.Damaged) {

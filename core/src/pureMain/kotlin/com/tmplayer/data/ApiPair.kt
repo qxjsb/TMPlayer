@@ -175,7 +175,7 @@ data class ApiPairStatus(val inUse: ApiPair? = null, val wanted: ApiPair? = null
  * could not be saved ([Unsaved]: Try again), or could not be read ([Damaged]: the screen asks for
  * the pair again or offers to start over, never a guess at which pair the database was made with).
  */
-enum class ApiPairTrouble { Unsaved, Damaged }
+enum class ApiPairTrouble { Unsaved, Damaged, Missing }
 
 /** What became of a pair chosen on the API ID screen. */
 enum class ApiPairOutcome {
