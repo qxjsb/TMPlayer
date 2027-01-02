@@ -141,6 +141,7 @@ data class MediaItem(
      * Only tells bare numbered files of two senders apart ([SplitPieces.join]); not part of equality.
      */
     val senderId: Long = 0,
+    val audience: Audience? = null,
 ) {
     /**
      * Telegram's stable id of the picture [thumbnailFileId] names (`file.remote.uniqueId`), or empty
@@ -481,6 +482,7 @@ data class MediaItem(
             thumbnailFileId == other.thumbnailFileId &&
             largeCoverFileId == other.largeCoverFileId &&
             pictureKey == other.pictureKey &&
+            audience == other.audience &&
             date == other.date &&
             fileName == other.fileName &&
             onDevice == other.onDevice &&
@@ -518,6 +520,7 @@ data class MediaItem(
         result = 31 * result + thumbnailFileId
         result = 31 * result + largeCoverFileId
         result = 31 * result + pictureKey.hashCode()
+        result = 31 * result + (audience?.hashCode() ?: 0)
         result = 31 * result + date
         result = 31 * result + fileName.hashCode()
         result = 31 * result + onDevice.hashCode()

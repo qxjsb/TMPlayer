@@ -503,7 +503,7 @@ val androidPlayerForIos = tasks.register<Sync>("androidPlayerForIos") {
             "EngineCrashWatch", "EngineDevice", "Engine", "ExoEngine", "ExternalPlayHost",
             "ExternalSubtitleFile", "FailedFormat", "FitText", "HoldSpeedKey",
             "LastVideoCodec", "LatestWriter", "LinkAtTime", "Media3Probe", "PinchTracker",
-            "PlaybackMarks", "PlaybackRecorder", "PlaybackStatsOverlay", "PlaybackStatsText", "PlaybackTestRunner",
+            "PlaybackMarks", "PlaybackWindowSummary", "PlaybackRecorder", "PlaybackStatsOverlay", "PlaybackStatsText", "PlaybackTestRunner",
             "PlaybackTestSession", "RemedyFacts", "RemedyRunner", "SessionFacts", "SpeedLabelDrawable", "StalledSheet",
             "SubtitleCueFit", "SubtitleOfferChip", "TdReadCounters", "TraceFile", "TraceSampler", "TrackKeys", "TunnelingSupport",
             "VlcOptions", "EngineBackend",

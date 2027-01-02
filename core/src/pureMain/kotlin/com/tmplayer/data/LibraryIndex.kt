@@ -331,7 +331,7 @@ object LibraryIndex {
     suspend fun search(query: SearchQuery, wholeAccount: Boolean = false, except: Set<String> = emptySet()): List<MediaItem> {
         if (query.isEmpty) return emptyList()
         val prepared = query.prepared
-        if (!query.filterOnly && prepared.words.isEmpty()) return emptyList()
+        if (query.captionTag == null && !query.filterOnly && prepared.words.isEmpty()) return emptyList()
         loader?.invoke()
         ChatGate.awaitBrowsing()
         return withContext(Dispatchers.Default) {
@@ -351,7 +351,15 @@ object LibraryIndex {
             for (entry in held) {
                 if (++read % YIELD_EVERY == 0) ensureActive()
                 if (entry.name.isEmpty() || entry.id in except || !KidsLock.allows(allowed, entry.chatId)) continue
+                val tag = query.captionTag
+                if (tag != null) {
+                    if (tag.matches(entry.excerpt) && !SplitPieces.neverPlaysAlone(entry.name)) found.add(1 to entry)
+                    continue
+                }
                 var score = Fuzzy.score(entry.folded, prepared)
+                if (score == 0 && entry.excerpt.isNotEmpty() && !query.filterOnly &&
+                    entry.excerpt.contains(query.text, ignoreCase = true)
+                ) score = 1
                 corrections[entry.id]?.title?.let { score = maxOf(score, Fuzzy.score(Fuzzy.fold(it), prepared)) }
                 // The first part of a cut video is kept, not the set: alone it would not be the video.
                 if (score > 0 && !SplitPieces.neverPlaysAlone(entry.name)) found.add(score to entry)
@@ -361,6 +369,13 @@ object LibraryIndex {
             found.sortWith(compareByDescending<Pair<Int, LibraryEntry>> { it.first }.thenByDescending { it.second.date })
             found.take(SEARCH_HITS).map { it.second.asItem() }
         }
+    }
+
+    /** Per-video tag counts under the same account and chat gates as browsing. */
+    suspend fun topTags(): List<Pair<String, Int>> = gated(emptyList()) { held, allowed, _ ->
+        CaptionIndex.popular(held.asSequence().filter {
+            !it.sensitive && KidsLock.allows(allowed, it.chatId) && !SplitPieces.neverPlaysAlone(it.name)
+        }.map { it.excerpt })
     }
 
     /** Reads the kept file and folds its names, so the first letter typed finds them already read. */
@@ -495,7 +510,7 @@ object LibraryIndex {
     /**
      * A row filed before a decade ("1970s") stayed in a title has that decade as its year and its
      * show under the cut title. Its stored name says better, with nothing asked of Telegram. The
-     * caption is not kept, so only what the cut explains changes, and only such a name is parsed.
+     * full caption is not kept, so only what the cut explains changes, and only such a name is parsed.
      */
     private fun decadeRead(row: LibraryEntry): LibraryEntry {
         if (row.year == 0 || row.year % 10 != 0) return row
@@ -573,6 +588,7 @@ object LibraryIndex {
             languages = item.traits.languages,
             sensitive = item.sensitive,
             name = name,
+            excerpt = if (item.canBeSaved && !item.sensitive) CaptionIndex.excerpt(item.caption) else "",
             title = keptName(item.title).takeIf { it != name }.orEmpty(),
             sizeBytes = item.sizeBytes.coerceAtLeast(0),
         ).filedAs(item.parsedName)
@@ -591,9 +607,10 @@ internal data class LibraryFile(val entries: List<LibraryEntry>, val truncated: 
  */
 internal object LibraryCodec {
     private const val MAGIC = "TMLI"
-    private const val VERSION = 3
+    private const val VERSION = 4
     private const val END = "end"
-    private const val FIELDS = 18
+    private const val FIELDS = 19
+    private const val FIELDS_3 = 18
 
     /** Version 2 kept no release days. */
     private const val FIELDS_2 = 15
@@ -615,7 +632,8 @@ internal object LibraryCodec {
             line.append(if (e.sensitive) 1 else 0).append('\t').append(e.genres).append('\t').append(e.genresAt).append('\t')
             for (c in e.showKey) line.append(if (c < ' ') ' ' else c)
             line.append('\t').append(e.name).append('\t').append(e.title).append('\t').append(e.sizeBytes).append('\t')
-            line.append(e.released ?: "").append('\t').append(e.aired ?: "").append('\t').append(e.releasedAt).append('\n')
+            line.append(e.released ?: "").append('\t').append(e.aired ?: "").append('\t').append(e.releasedAt).append('\t')
+            line.append(CaptionIndex.excerpt(e.excerpt)).append('\n')
             write(line.toString())
         }
         write("$END\n")
@@ -630,6 +648,7 @@ internal object LibraryCodec {
         if (head.size != 4 || head[0] != MAGIC) return null
         val fields = when (head[1].toIntOrNull()) {
             VERSION -> FIELDS
+            3 -> FIELDS_3
             2 -> FIELDS_2
             1 -> FIELDS_1
             else -> return null
@@ -669,9 +688,10 @@ internal object LibraryCodec {
             title = if (fields > FIELDS_1) LibraryIndex.keptName(f[13]) else "",
             sizeBytes = if (fields > FIELDS_1) f[14].toLongOrNull()?.coerceAtLeast(0) ?: return null else 0,
             // A day that is not one reads as none; the rest of the video stands.
-            released = if (fields == FIELDS) f[15].toIntOrNull()?.let(::validDay) else null,
-            aired = if (fields == FIELDS) f[16].toIntOrNull()?.let(::validDay) else null,
-            releasedAt = if (fields == FIELDS) f[17].toIntOrNull() ?: 0 else 0,
+            released = if (fields >= FIELDS_3) f[15].toIntOrNull()?.let(::validDay) else null,
+            aired = if (fields >= FIELDS_3) f[16].toIntOrNull()?.let(::validDay) else null,
+            excerpt = if (fields == FIELDS && f[8] == "0") CaptionIndex.excerpt(f[18]) else "",
+            releasedAt = if (fields >= FIELDS_3) f[17].toIntOrNull() ?: 0 else 0,
         )
     }
 }

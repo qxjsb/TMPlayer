@@ -25,8 +25,7 @@ data class LibraryQuery(
 }
 
 /**
- * One video as the index keeps it: its names and facts from them and Telegram, no picture and no
- * caption beyond what a cut file name was made whole from ([MediaText.fullName]) or the title shown.
+ * One video as the index keeps it: its names and facts from them and Telegram, and a bounded search excerpt for eligible videos.
  */
 data class LibraryEntry(
     val chatId: Long,
@@ -57,6 +56,7 @@ data class LibraryEntry(
     val aired: Int? = null,
     /** When [released] and [aired] were learnt, in epoch seconds; 0 for never. */
     val releasedAt: Int = 0,
+    val excerpt: String = "",
 ) {
     val id: String get() = "$chatId:$messageId"
 
@@ -84,6 +84,7 @@ data class LibraryEntry(
         date = date,
         fileName = name,
         canBeSaved = false,
+        caption = excerpt,
         sensitive = sensitive,
     )
 }

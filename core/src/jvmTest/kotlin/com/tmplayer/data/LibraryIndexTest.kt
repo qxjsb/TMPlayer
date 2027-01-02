@@ -238,7 +238,7 @@ class LibraryIndexTest {
         LibraryIndex.note(listOf(video(1), video(2)))
         disk.save()
         val whole = file.readText()
-        val bad = listOf("", "nonsense", whole.dropLast(20), whole.replaceFirst("TMLI\t3", "TMLI\t9"), whole.replaceFirst("\t2\t0", "\t900000000\t0"))
+        val bad = listOf("", "nonsense", whole.dropLast(20), whole.replaceFirst("TMLI\t4", "TMLI\t9"), whole.replaceFirst("\t2\t0", "\t900000000\t0"))
         for (text in bad) {
             assertNull(LibraryCodec.decode(text))
             LibraryIndex.clear()
@@ -250,6 +250,36 @@ class LibraryIndexTest {
         LibraryIndex.note(listOf(video(3)))
         disk.save()
         assertEquals(1, LibraryCodec.decode(file.readText())!!.entries.size)
+    }
+
+    @Test
+    fun captionSearchAndTagCountsRespectLocksAfterRestart() {
+        LibraryIndex.loader = disk::load
+        LibraryIndex.note(listOf(
+            video(1).copy(caption = "今晚的自然风光 #电影 #电影"),
+            video(2, chat = 2).copy(caption = "#电影"),
+            video(3).copy(caption = "#电影节"),
+            video(4).copy(caption = "#电影", canBeSaved = false),
+            video(5, sensitive = true).copy(caption = "#电影"),
+        ))
+        restart()
+        assertEquals(listOf(2L, 1L), search("#电影"))
+        assertEquals(listOf(1L), search("自然风光"))
+        ChatGate.set(setOf(1L))
+        assertEquals(listOf(1L), search("#电影"))
+        assertEquals(1, runBlocking { LibraryIndex.topTags() }.toMap()["#电影"])
+        LibraryIndex.remove(1L, listOf(1L))
+        assertTrue(search("#电影").isEmpty())
+    }
+
+    @Test
+    fun protectedListRecordReopensByMessageOnly() {
+        val item = video(77).copy(canBeSaved = false)
+        val record = WatchLaterRecord.of(item, "chat", 12)
+        val restored = checkNotNull(WatchLaterRecord.decode(record.id, record.encode())).toMediaItem()
+        assertEquals(item.id, restored.id)
+        assertEquals(0, restored.fileId)
+        assertFalse(restored.canBeSaved)
     }
 
     private fun search(words: String, everyChat: Boolean = false): List<Long> =
