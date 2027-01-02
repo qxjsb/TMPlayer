@@ -109,6 +109,10 @@ object StreamStats {
  */
 class SpeedMeter(private val smoothing: Double = 0.3) {
 
+    /** Only actual forward movement, excluding cached jumps and out-of-order callbacks. */
+    var lastAdvanceMs: Long? = null
+        private set
+
     private var lastBytes = -1L
     private var lastAtMs = 0L
     private var baseBytes = 0L
@@ -118,6 +122,7 @@ class SpeedMeter(private val smoothing: Double = 0.3) {
     val bytesPerSec: Long get() = smoothed.roundToLong()
 
     fun reset() {
+        lastAdvanceMs = null
         lastBytes = -1L
         lastAtMs = 0L
         smoothed = 0.0
@@ -139,6 +144,7 @@ class SpeedMeter(private val smoothing: Double = 0.3) {
         if (atMs <= lastAtMs) return bytesPerSec
         if (totalBytes < lastBytes) {
             // The window jumped backwards (a seek): the old baseline says nothing about now.
+            lastAdvanceMs = null
             smoothed = 0.0
             rebase(totalBytes, atMs)
             return 0
@@ -149,6 +155,7 @@ class SpeedMeter(private val smoothing: Double = 0.3) {
             rebase(totalBytes, atMs)
             return bytesPerSec
         }
+        if (step > 0) lastAdvanceMs = atMs
         lastBytes = totalBytes
         lastAtMs = atMs
         val span = atMs - baseAtMs

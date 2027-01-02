@@ -1897,9 +1897,6 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
         }
     }
 
-    /** When the latest seek began, for its "seek to ready" log; 0 when none is pending. */
-    private var seekStartedAt = 0L
-
     /**
      * After a seek is ready, how long until the clock moves on from the place it landed: a seek can
      * be ready at once and still stand still while the sound waits to start (the 12 s AudioTrack,
@@ -1922,7 +1919,10 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
             val waited = SystemClock.elapsedRealtime() - began
             when {
                 !exo.playWhenReady || exo.playbackState != Player.STATE_READY -> return
-                exo.currentPosition > landedMs -> Log.i(START_TAG, "seek to moving $waited ms (file $fileId)")
+                exo.currentPosition > landedMs -> {
+                    streamCoordinator.moving(waited)
+                    Log.i(START_TAG, "seek to moving $waited ms (file $fileId)")
+                }
                 waited < SEEK_MOTION_GIVE_UP_MS -> loopHandler.postDelayed(this, SEEK_MOTION_POLL_MS)
             }
         }
@@ -1952,6 +1952,7 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
         traceRecorder.frameShown()
         if (openedAt == 0L) return
         val now = SystemClock.elapsedRealtime()
+        streamCoordinator.firstFrame(now - openedAt)
         val fromPress = if (pressedAt > 0) "press to first frame ${now - pressedAt} ms, " else ""
         Log.i(START_TAG, "${fromPress}open to first frame ${now - openedAt} ms (file $fileId, resume $resumeMs ms, ${if (downloadedVideo != null) "download" else "stream"})")
         // Once a video, for a "too quiet" report: every sound setting that changes how loud it is. No names.
@@ -2045,7 +2046,8 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
     /** The screen after the last video (HX107): what to watch next, over the status sheet. */
     private var endHost: PlayerEndHost? = null
     private val streamCoordinator = StreamCoordinator()
-    private val speed = streamCoordinator.meter
+    private val streamRate: Long
+        get() = if (LineWatch.up) streamCoordinator.rate(SystemClock.elapsedRealtime(), LineWatch.ups.value) else 0L
 
     /** The loader's line, filled in stages from what the player measures. See [OpeningProgress]. */
     private var opening = OpeningProgress()
@@ -3026,6 +3028,7 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
      */
     private fun openItem() {
         initialBufferWarm = false
+        loopHandler.removeCallbacks(seekMotion)
         streamCoordinator.reset()
         loadGate?.resetForNewItem()
         com.tmplayer.data.PerfTag.count("item", 1L)
@@ -7011,6 +7014,7 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
         loadGate?.resetForNewItem()
         lastProgressRender = 0L
         waitingForWholeFilm = false
+        loopHandler.removeCallbacks(seekMotion)
         streamCoordinator.reset()
         trickplayPath = null
         trickplaySpans = emptyList()
@@ -7076,6 +7080,23 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
     }
 
     private val playerListener = object : Player.Listener {
+        private fun finishSeek() {
+            val now = SystemClock.elapsedRealtime()
+            val began = streamCoordinator.ready(now) ?: return
+            Log.i(START_TAG, "seek to ready ${now - began} ms (file $fileId)")
+            seekMotion.start(began)
+            previewReadyAt = now
+            previewClock.seeked(now)
+            wakeEndWatch()
+        }
+
+        override fun onEvents(player: Player, events: Player.Events) {
+            // Cached seeks can stay READY without a playback state callback.
+            if (streamCoordinator.seeking && player === this@PlayerActivity.player &&
+                events.contains(Player.EVENT_POSITION_DISCONTINUITY) && player.playbackState == Player.STATE_READY
+            ) finishSeek()
+        }
+
         override fun onCues(cueGroup: CueGroup) {
             showCues(scaledForPicture(cueGroup.cues))
             if (!firstCuesLogged && cueGroup.cues.isNotEmpty()) {
@@ -7234,6 +7255,10 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
             noteWaitingForPicture()
             traceRecorder.buffering(state == Player.STATE_BUFFERING, player?.let { it.bufferedPosition - it.currentPosition })
             if (state == Player.STATE_READY) traceRecorder.ready()
+            if (state == Player.STATE_ENDED || state == Player.STATE_IDLE) {
+                loopHandler.removeCallbacks(seekMotion)
+                streamCoordinator.cancelSeek()
+            }
             if (state == Player.STATE_ENDED) traceRecorder.finished()
             // Waiting for the stream between two samples is not slow decoding (HX37).
             if (state == Player.STATE_BUFFERING) watch.interrupted()
@@ -7260,14 +7285,7 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
                     // A start that needed the other audio output keeps it for this device.
                     vlcOutputTry?.let { if (sideEngine?.kind == com.tmplayer.data.PlayerEngine.Vlc) VlcAudioOutputStore.set(this@PlayerActivity, it) }
                     vlcOutputTry = null
-                    if (seekStartedAt > 0) {
-                        Log.i(START_TAG, "seek to ready ${SystemClock.elapsedRealtime() - seekStartedAt} ms (file $fileId)")
-                        seekMotion.start(seekStartedAt)
-                        seekStartedAt = 0L
-                        // A frame of the place the seek landed at, once the picture is drawn.
-                        previewReadyAt = SystemClock.elapsedRealtime()
-                        previewClock.seeked(previewReadyAt)
-                    }
+                    finishSeek()
                     recoveryAttempts = 0
                     recoveryRefills = 0
                     remedies.ready()
@@ -7337,10 +7355,10 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
             remedies.seeked()
             traceRecorder.seeked()
             lagWatch.seeked(SystemClock.elapsedRealtime())
-            seekStartedAt = SystemClock.elapsedRealtime()
+            loopHandler.removeCallbacks(seekMotion)
+            val seekStartedAt = SystemClock.elapsedRealtime()
             streamCoordinator.seek(seekStartedAt)
             loadGate?.streamReserve(0)
-            wakeEndWatch()
             // The wait that follows is the seek's, and each seek of a burst starts its count again.
             lastSeekAtMs = seekStartedAt
             // The go-back's own seek leaves from the place past the end: never one to go back to.
@@ -7848,6 +7866,7 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
      */
     private fun releasePlayerAndSurface(returnToPool: Boolean = false) {
         dropTheLineHold()
+        streamCoordinator.cancelSeek()
         loopHandler.removeCallbacks(seekMotion)
         // The media session stays and takes the next player ([attachMediaSession]), so a rebuild
         // out of sight keeps [PlaybackService] and its notification; meanwhile it holds a player
@@ -10479,7 +10498,7 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
         // Only while TDLib is fetching and the bytes move: a bounded stream that has its window
         // reads as a slow line otherwise.
         if (local.isDownloadingActive && !local.isDownloadingCompleted && local.downloadedPrefixSize != lastProgressBytes) {
-            com.tmplayer.player.LineSpeed.note(speed.bytesPerSec)
+            com.tmplayer.player.LineSpeed.note(streamRate)
         }
         // Any change of the prefix is TDLib doing something, a seek's reset to zero included.
         if (local.downloadedPrefixSize != lastProgressBytes) {
@@ -10528,7 +10547,7 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
     }
 
     private fun renderProgress() {
-        val rate = Translator.messages.formatter.speed(speed.bytesPerSec)
+        val rate = Translator.messages.formatter.speed(streamRate)
 
         // Waiting for the whole video: the bar is the video, not the buffer, and the wait is long
         // enough that a percentage and a time left are the only things making it bearable.
@@ -10536,7 +10555,7 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
             val remaining = (fileSizeBytes - (fileSizeBytes * downloadedFraction).toLong())
                 .coerceAtLeast(0)
             val left = Translator.messages.formatter.eta(
-                StreamStats.secondsForBytes(remaining, speed.bytesPerSec),
+                StreamStats.secondsForBytes(remaining, streamRate),
             )
             showLoadingProgress(downloadedFraction)
             loaderHost?.progress = downloadedFraction
@@ -10560,7 +10579,7 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
             bufferedAheadMs = aheadMs,
             requiredMs = BUFFER_PLAYBACK_MS.toLong(),
             bytesPerMs = bytesPerMs,
-            speedBytesPerSec = speed.bytesPerSec,
+            speedBytesPerSec = streamRate,
         )
 
         val left = Translator.messages.formatter.eta(eta)
@@ -12035,9 +12054,14 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
             if (sideEngine == null && !downloadComplete) {
                 val ahead = playing?.let { (it.bufferedPosition - it.currentPosition).coerceAtLeast(0) } ?: 0L
                 add("TDLib · +${ahead} ms · ↻ ${streamCoordinator.stalls} · ⇄ ${streamCoordinator.seeks}")
+                streamCoordinator.firstFrameMs?.let { add("▶ $it ms") }
+                streamCoordinator.readyMs?.let { ready ->
+                    val moving = streamCoordinator.movingMs
+                    add(if (moving == null) "⇄ $ready ms" else "⇄ $ready ms · ▶ $moving ms")
+                }
             }
-            if (!downloadComplete && speed.bytesPerSec >= StreamStats.MIN_MEANINGFUL_SPEED) {
-                add(L.playerDetailsLineSpeed(Translator.messages.formatter.speed(speed.bytesPerSec)))
+            if (!downloadComplete && streamRate >= StreamStats.MIN_MEANINGFUL_SPEED) {
+                add(L.playerDetailsLineSpeed(Translator.messages.formatter.speed(streamRate)))
             }
         }
         return mediaTitle.ifBlank { L.playerPlaybackDetails } to lines
@@ -12792,8 +12816,8 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
         if (!show) return
 
         val percent = Translator.messages.formatter.percent(downloadedFraction.toDouble())
-        val rate = Translator.messages.formatter.speed(speed.bytesPerSec)
-        val moving = speed.bytesPerSec >= StreamStats.MIN_MEANINGFUL_SPEED
+        val rate = Translator.messages.formatter.speed(streamRate)
+        val moving = streamRate >= StreamStats.MIN_MEANINGFUL_SPEED
         downloadChip.text = if (moving) L.playerDownloadedPercentSpeed(percent, rate) else L.playerDownloadedPercent(percent)
     }
 
@@ -13093,7 +13117,7 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
         val slow = SystemClock.elapsedRealtime() - host.shownAt > LOADER_SLOW_MS
         // TDLib's download speed, or the rate the player is being handed bytes where TDLib is
         // quiet (the start already on the disk from the warm-up).
-        val rate = maxOf(speed.bytesPerSec, readSpeed.bytesPerSec)
+        val rate = maxOf(streamRate, readSpeed.bytesPerSec)
         val now = SystemClock.elapsedRealtime()
         val waited = now - host.shownAt
         // One decision for every screen (FQ1, StartVerdict): the stall sheet itself is
@@ -13129,7 +13153,7 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
     /** For a stall, not the opening or a seek: how much to buffer before playing on ([RebufferTarget]). */
     private fun setRebufferTarget() {
         val gate = loadGate ?: return
-        if (openingFilm || seekStartedAt != 0L || sideEngine != null) return
+        if (openingFilm || streamCoordinator.seeking || sideEngine != null) return
         val rate = playing?.playbackParameters?.speed ?: 1f
         // A file complete on the disk waits as it always has: no line is involved. So does a wait
         // that is no stall ([RebufferTarget.StallGate]).
@@ -13140,7 +13164,7 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
         }
         val video = (StreamStats.bytesPerMs(fileSizeBytes, durationSec) * 1000).toLong()
         streamCoordinator.stall(now)
-        val ms = gate.onStall(now, streamCoordinator.rate(now, LineWatch.ups.value), video, rate)
+        val ms = gate.onStall(now, streamRate, video, rate)
         traceRecorder.noteFacts(mapOf("t.rebufferWait" to "$ms ms"))
     }
 

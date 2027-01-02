@@ -49,6 +49,7 @@ class StreamCoordinatorTest {
         stream.stall(1000)
         stream.seek(2000)
         stream.seek(3000)
+        stream.ready(3100)
         assertFalse(warm(now = 8999, buffered = 15_000))
         assertTrue(warm(now = 9000, buffered = 15_000))
         assertEquals(2, stream.seeks)
@@ -66,5 +67,61 @@ class StreamCoordinatorTest {
         assertEquals(20_000L, reserve(2f))
         assertEquals(0L, reserve(Float.NaN))
         assertEquals(0L, stream.reserveMs(5000, 1, 1_000_000, 1f))
+    }
+
+    @Test fun cachedSeekCanFinishWithoutBufferingAndOnlyFinishesOnce() {
+        stream.seek(2000)
+        assertTrue(stream.seeking)
+        assertEquals(2000L, stream.ready(2000))
+        assertEquals(0L, stream.readyMs)
+        assertFalse(stream.seeking)
+        assertEquals(null, stream.ready(2010))
+        stream.moving(32)
+        assertEquals(32L, stream.movingMs)
+    }
+
+    @Test fun burstOnlyTimesFinalTargetAndStopsWarmupWhileWaiting() {
+        stream.seek(1000)
+        stream.seek(1200)
+        assertFalse(warm(now = 6000, buffered = 30_000))
+        assertEquals(null, stream.ready(1100))
+        assertEquals(1200L, stream.ready(6200))
+        assertEquals(5000L, stream.readyMs)
+        stream.seek(7000)
+        stream.moving(120)
+        assertEquals(null, stream.movingMs)
+        stream.cancelSeek()
+        assertFalse(stream.seeking)
+        assertEquals(null, stream.ready(7300))
+    }
+
+    @Test fun firstFrameAndSeekSamplesBelongToOneVideo() {
+        stream.firstFrame(-1)
+        stream.firstFrame(890)
+        stream.firstFrame(1200)
+        assertEquals(890L, stream.firstFrameMs)
+        stream.seek(3000)
+        stream.reset()
+        assertEquals(null, stream.firstFrameMs)
+        assertFalse(stream.seeking)
+    }
+
+    @Test fun cachedJumpDoesNotRefreshTheLineOrResurrectExpiredThroughput() {
+        measure(3_000_000)
+        stream.sample(0, 99_000_000, 1100, 1)
+        assertEquals(0L, stream.rate(4001, 1))
+        stream.sample(0, 99_001_000, 4200, 1)
+        assertEquals(0L, stream.rate(4200, 1))
+        stream.sample(0, 99_201_000, 5200, 1)
+        assertEquals(200_000L, stream.rate(5200, 1))
+        assertFalse(warm(now = 5200, buffered = 20_000))
+    }
+
+    @Test fun invalidAndLateEventsCannotMoveTheCurrentWindow() {
+        measure(2_000_000)
+        stream.sample(-1, 200, 1001, 2)
+        stream.sample(500, 123, 999, 2)
+        stream.sample(0, -1, 1900, 1)
+        assertEquals(2_000_000L, stream.rate(2000, 1))
     }
 }
