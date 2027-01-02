@@ -792,17 +792,19 @@ class TdByteWindow internal constructor(
             val linkNow = calls.linkUps.value
             val nowNs = clockNs()
             val idleMs = retries.quietMs(nowNs)
-            val bumped = linkNow != linkSeen
-            linkSeen = linkNow
+            val online = calls.lineUp
+            val bumped = online && linkNow != linkSeen
+            if (online) linkSeen = linkNow
             // A bump while bytes still move is a plain re-ask, no cancel: no restart storm on a flapping link.
             val moving = idleMs < LINK_QUIET_MS
             if (bumped && moving) {
                 Logger.i(TAG, "Line back while file $fileId still moves; asking again from $target")
                 requestDownloadFrom(if (fromOne) 1L else target)
                 restart.sent(clockNs())
+                retries.sent(clockNs(), linkChanged = true)
             }
             val linkChanged = bumped && !moving
-            if (retries.due(nowNs, linkChanged)) {
+            if (online && retries.due(nowNs, linkChanged)) {
                 Logger.i(TAG, "No bytes at $target of file $fileId; line back or idle, asking again (${if (linkChanged) "link" else retries.asked + 1})")
                 if (!OfflineDownloads.isDownloading(fileId)) {
                     calls.cancelDownloadFile(fileId, onlyIfPending = false)
@@ -812,7 +814,7 @@ class TdByteWindow internal constructor(
                 retries.sent(clockNs(), linkChanged)
             }
             if (
-                s.downloading &&
+                online && s.downloading &&
                 restart.ready(nowNs) &&
                 clockNs() >= nudgeAt &&
                 s.downloadedTotal - totalAtAsk >= NUDGE_ELSEWHERE_BYTES &&
@@ -847,7 +849,7 @@ class TdByteWindow internal constructor(
                 countedSinceNs = nudgedAt
                 totalAtAsk = s.downloadedTotal
             }
-            if (!fromOne && restart.ready(nowNs) && DownloadWindow.needsRestart(
+            if (online && !fromOne && restart.ready(nowNs) && DownloadWindow.needsRestart(
                     position = target,
                     downloadOffset = known.start,
                     downloadedPrefixSize = known.end - known.start,

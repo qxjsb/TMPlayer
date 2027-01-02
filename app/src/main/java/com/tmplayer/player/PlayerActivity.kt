@@ -2044,7 +2044,8 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
 
     /** The screen after the last video (HX107): what to watch next, over the status sheet. */
     private var endHost: PlayerEndHost? = null
-    private val speed = SpeedMeter()
+    private val streamCoordinator = StreamCoordinator()
+    private val speed = streamCoordinator.meter
 
     /** The loader's line, filled in stages from what the player measures. See [OpeningProgress]. */
     private var opening = OpeningProgress()
@@ -3025,6 +3026,7 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
      */
     private fun openItem() {
         initialBufferWarm = false
+        streamCoordinator.reset()
         loadGate?.resetForNewItem()
         com.tmplayer.data.PerfTag.count("item", 1L)
         if (fileId <= 0) {
@@ -7009,7 +7011,7 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
         loadGate?.resetForNewItem()
         lastProgressRender = 0L
         waitingForWholeFilm = false
-        speed.reset()
+        streamCoordinator.reset()
         trickplayPath = null
         trickplaySpans = emptyList()
         resumeMs = 0L
@@ -7336,6 +7338,9 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
             traceRecorder.seeked()
             lagWatch.seeked(SystemClock.elapsedRealtime())
             seekStartedAt = SystemClock.elapsedRealtime()
+            streamCoordinator.seek(seekStartedAt)
+            loadGate?.streamReserve(0)
+            wakeEndWatch()
             // The wait that follows is the seek's, and each seek of a burst starts its count again.
             lastSeekAtMs = seekStartedAt
             // The go-back's own seek leaves from the place past the end: never one to go back to.
@@ -10462,7 +10467,14 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
         // Sampled on the prefix rather than the window's far end: a seek restarts the prefix at
         // zero and the meter reads that drop as the reset it is, where a window that jumped
         // forwards would look like a burst of speed.
-        speed.sample(local.downloadedPrefixSize, SystemClock.elapsedRealtime())
+        val sampleTime = SystemClock.elapsedRealtime()
+        val link = LineWatch.ups.value
+        streamCoordinator.sample(local.downloadOffset, local.downloadedPrefixSize, sampleTime, link)
+        val reserve = if (downloadComplete || !LineWatch.up) 0L else streamCoordinator.reserveMs(
+            sampleTime, link, (StreamStats.bytesPerMs(fileSizeBytes, durationSec) * 1000).toLong(),
+            playing?.playbackParameters?.speed ?: 1f,
+        )
+        loadGate?.streamReserve(reserve)
         // The line as measured, for choosing a lighter copy of the next video (CP80).
         // Only while TDLib is fetching and the bytes move: a bounded stream that has its window
         // reads as a slow line otherwise.
@@ -12020,6 +12032,10 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
             val here = Translator.messages.formatter.percent(downloadedFraction.toDouble())
             add(if (isRealDownload()) L.playerDetailsDownloaded(here) else L.playerDetailsCached(here))
             add(L.playerDetailsSpeed(PlaybackSpeed.label(playbackSpeed)))
+            if (sideEngine == null && !downloadComplete) {
+                val ahead = playing?.let { (it.bufferedPosition - it.currentPosition).coerceAtLeast(0) } ?: 0L
+                add("TDLib · +${ahead} ms · ↻ ${streamCoordinator.stalls} · ⇄ ${streamCoordinator.seeks}")
+            }
             if (!downloadComplete && speed.bytesPerSec >= StreamStats.MIN_MEANINGFUL_SPEED) {
                 add(L.playerDetailsLineSpeed(Translator.messages.formatter.speed(speed.bytesPerSec)))
             }
@@ -12269,80 +12285,104 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 autoplayNext = runCatchingCancellable { settings.autoplayNextNow() }.getOrDefault(true)
-                var preloadingId: String? = null
-                while (true) {
-                    if (playing?.isPlaying == true) delay(500) else endWatchWake.receive()
-                    // Whichever engine is on screen: with VLC playing, ExoPlayer is gone, and
-                    // reading it alone left a video on VLC with no Skip button and no next-up card.
-                    val exo = playing ?: continue
-                    // The live copy each tick: the Episodes panel's switch changes it mid-video.
-                    val autoplay = com.tmplayer.data.PlayAll.playsOn(playAllMode, autoplayNext)
-                    updateSkipPill(exo, autoplay)
-                    val total = exo.duration
-                    if (!askedNearEnd && total > 0 && total - exo.currentPosition <= ASK_AGAIN_LEAD_MS &&
-                        episodeLookup?.isCompleted == true
-                    ) {
-                        askedNearEnd = true
-                        askEpisodesAgain()
-                    }
-                    if (!autoplay) {
-                        // Switched off while the card was up: it must not promise a next episode.
-                        if (nextUpShown || nextUpCard?.isShown == true) {
+                var warming: MediaItem? = null
+                fun releaseNext() {
+                    val item = warming ?: return
+                    warming = null
+                    StreamWarmup.leave(item)
+                    WarmPlayerPool.updateNextEpisodePreload(this@PlayerActivity, activeWarmEntry, next = null, preloadMediaSource = false)
+                }
+                try {
+                    while (true) {
+                        if (playing?.isPlaying == true) delay(500) else endWatchWake.receive()
+                        // Whichever engine is on screen: with VLC playing, ExoPlayer is gone, and
+                        // reading it alone left a video on VLC with no Skip button and no next-up card.
+                        val exo = playing
+                        if (exo == null) {
+                            releaseNext()
+                            continue
+                        }
+                        if (((!exo.isPlaying || !LineWatch.up) && warming?.onDevice == false) || nextUpDismissed || repeatsAtTheEnd() || locked ||
+                            inPictureInPicture || sleepAtTheEnd || asksBeforeAutoplay() || statusOverlay.visibility == View.VISIBLE ||
+                            warming?.id != _episodes.value.next?.id
+                        ) releaseNext()
+                        // The live copy each tick: the Episodes panel's switch changes it mid-video.
+                        val autoplay = com.tmplayer.data.PlayAll.playsOn(playAllMode, autoplayNext)
+                        updateSkipPill(exo, autoplay)
+                        val total = exo.duration
+                        if (!askedNearEnd && total > 0 && total - exo.currentPosition <= ASK_AGAIN_LEAD_MS &&
+                            episodeLookup?.isCompleted == true
+                        ) {
+                            askedNearEnd = true
+                            askEpisodesAgain()
+                        }
+                        if (!autoplay) {
+                            releaseNext()
+                            // Switched off while the card was up: it must not promise a next episode.
+                            if (nextUpShown || nextUpCard?.isShown == true) {
+                                hideNextUp()
+                                nextUpShown = false
+                                WarmPlayerPool.updateNextEpisodePreload(this@PlayerActivity, activeWarmEntry, next = null, preloadMediaSource = false)
+                            }
+                            continue
+                        }
+                        val next = _episodes.value.next ?: continue
+                        val duration = exo.duration
+                        if (duration <= 0) releaseNext()
+                        if (duration <= 0 || nextUpDismissed || repeatsAtTheEnd() || locked || inPictureInPicture) continue
+                        // Autoplay is going to stop and ask, or the sleep timer to stop: nothing
+                        // is starting in thirty seconds, so nothing says it is.
+                        if (sleepAtTheEnd || asksBeforeAutoplay()) continue
+                        val position = exo.currentPosition
+                        val left = duration - position
+                        val credits = SkipSegments.creditsStart(skipCtl.segments(duration), duration)
+                        val lead = maxOf(NEXT_UP_LEAD_MS, credits?.let { duration - it } ?: 0L)
+                        // Credits timed to start well before the last half minute: the card counts
+                        // [CREDITS_COUNTDOWN_MS] down from where they begin and then moves on, as the
+                        // streaming services do, rather than counting through two minutes of names.
+                        val early = credits != null && duration - credits > NEXT_UP_LEAD_MS
+                        val until = if (early) credits!! + CREDITS_COUNTDOWN_MS - position else left
+                        if (early && until <= 0 && nextUpShown && !creditsSkipped) {
+                            creditsSkipped = true
+                            onVideoEnded()
+                            continue
+                        }
+                        if (left !in 1..lead) releaseNext()
+                        if (left in 1..lead && statusOverlay.visibility != View.VISIBLE) {
+                            val label = _episodes.value.nextTag?.label ?: com.tmplayer.data.SeriesShelf.tileTitle(next)
+                            val shown = nextUpCard?.show(label, (until.coerceAtLeast(0) + 999) / 1000) == true
+                            if (shown || nextUpCard?.isShown == true) {
+                                val preload = next.onDevice || streamCoordinator.mayWarm(
+                                    exo.bufferedPosition, position, duration, exo.playbackParameters.speed, exo.isPlaying,
+                                    active = warming?.id == next.id,
+                                    nowMs = SystemClock.elapsedRealtime(), online = LineWatch.up, link = LineWatch.ups.value,
+                                    videoBytesPerSec = (StreamStats.bytesPerMs(fileSizeBytes, durationSec) * 1000).toLong(),
+                                )
+                                val desired = if (preload) next.id else null
+                                if (shown || desired != warming?.id) {
+                                    if (!preload) warming?.let { StreamWarmup.leave(it) }
+                                    warming = next.takeIf { preload }
+                                    if (preload) com.tmplayer.player.StreamWarmup.warm(next)
+                                    WarmPlayerPool.updateNextEpisodePreload(
+                                        this@PlayerActivity, activeWarmEntry, next = next, preloadMediaSource = preload,
+                                    )
+                                }
+                            }
+                            if (shown) {
+                                nextUpShown = true
+                                // The card and the pill share a corner; the card is the offer then.
+                                hideSkipPill()
+                                liftCornerOffers()
+                            }
+                        } else if (left > lead && nextUpCard?.isShown == true) {
+                            // Seeked back out of the last half minute: the offer goes, and comes back.
                             hideNextUp()
                             nextUpShown = false
                             WarmPlayerPool.updateNextEpisodePreload(this@PlayerActivity, activeWarmEntry, next = null, preloadMediaSource = false)
                         }
-                        continue
                     }
-                    val next = _episodes.value.next ?: continue
-                    val duration = exo.duration
-                    if (duration <= 0 || nextUpDismissed || repeatsAtTheEnd() || locked || inPictureInPicture) continue
-                    // Autoplay is going to stop and ask, or the sleep timer to stop: nothing
-                    // is starting in thirty seconds, so nothing says it is.
-                    if (sleepAtTheEnd || asksBeforeAutoplay()) continue
-                    val position = exo.currentPosition
-                    val left = duration - position
-                    val credits = SkipSegments.creditsStart(skipCtl.segments(duration), duration)
-                    val lead = maxOf(NEXT_UP_LEAD_MS, credits?.let { duration - it } ?: 0L)
-                    // Credits timed to start well before the last half minute: the card counts
-                    // [CREDITS_COUNTDOWN_MS] down from where they begin and then moves on, as the
-                    // streaming services do, rather than counting through two minutes of names.
-                    val early = credits != null && duration - credits > NEXT_UP_LEAD_MS
-                    val until = if (early) credits!! + CREDITS_COUNTDOWN_MS - position else left
-                    if (early && until <= 0 && nextUpShown && !creditsSkipped) {
-                        creditsSkipped = true
-                        onVideoEnded()
-                        continue
-                    }
-                    if (left in 1..lead && statusOverlay.visibility != View.VISIBLE) {
-                        val label = _episodes.value.nextTag?.label ?: com.tmplayer.data.SeriesShelf.tileTitle(next)
-                        val shown = nextUpCard?.show(label, (until.coerceAtLeast(0) + 999) / 1000) == true
-                        if (shown || nextUpCard?.isShown == true) {
-                            val preload = next.onDevice || NextEpisodeBudget.allows(
-                                exo.bufferedPosition, position, duration, exo.playbackParameters.speed, exo.isPlaying,
-                                active = !shown && preloadingId == next.id,
-                            )
-                            val desired = if (preload) next.id else null
-                            if (shown || desired != preloadingId) {
-                                preloadingId = desired
-                                if (preload) com.tmplayer.player.StreamWarmup.warm(next)
-                                WarmPlayerPool.updateNextEpisodePreload(
-                                    this@PlayerActivity, activeWarmEntry, next = next, preloadMediaSource = preload,
-                                )
-                            }
-                        }
-                        if (shown) {
-                            nextUpShown = true
-                            // The card and the pill share a corner; the card is the offer then.
-                            hideSkipPill()
-                            liftCornerOffers()
-                        }
-                    } else if (left > lead && nextUpCard?.isShown == true) {
-                        // Seeked back out of the last half minute: the offer goes, and comes back.
-                        hideNextUp()
-                        nextUpShown = false
-                        WarmPlayerPool.updateNextEpisodePreload(this@PlayerActivity, activeWarmEntry, next = null, preloadMediaSource = false)
-                    }
+                } finally {
+                    releaseNext()
                 }
             }
         }
@@ -13099,7 +13139,8 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
             return
         }
         val video = (StreamStats.bytesPerMs(fileSizeBytes, durationSec) * 1000).toLong()
-        val ms = gate.onStall(now, speed.bytesPerSec, video, rate)
+        streamCoordinator.stall(now)
+        val ms = gate.onStall(now, streamCoordinator.rate(now, LineWatch.ups.value), video, rate)
         traceRecorder.noteFacts(mapOf("t.rebufferWait" to "$ms ms"))
     }
 

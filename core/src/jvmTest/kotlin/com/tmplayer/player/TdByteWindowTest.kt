@@ -967,8 +967,11 @@ class TdByteWindowTest {
             val window = TdByteWindow(calls, Any())
             window.watch(33)
             window.lookUp()
+            val before = calls.downloads.size
             val e = runCatching { window.awaitBytesAt(1_500_000L) }.exceptionOrNull()
             assertTrue(e is LineDownException)
+            assertEquals(before, calls.downloads.size)
+            assertEquals(0, calls.cancels.get())
         } finally {
             slowClock()
         }

@@ -78,6 +78,13 @@ class AheadFirstLoadControl(
     @Volatile
     private var targetUs = rebufferUs
 
+    @Volatile
+    private var reserveUs = 0L
+
+    fun streamReserve(ms: Long) {
+        reserveUs = ms.coerceIn(0L, 20_000L) * 1000L
+    }
+
     private val stalls = RebufferTarget.Stalls()
 
     /** Told by the player what it does, so only a real stall reaches [onStall]. */
@@ -127,13 +134,14 @@ class AheadFirstLoadControl(
         moreUs = 0L
         raisedBytes = 0L
         targetUs = rebufferUs
+        reserveUs = 0L
         stalls.clear()
         stallGate.clear()
     }
 
     override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {
         if (delegate.shouldContinueLoading(parameters)) return true
-        return parameters.bufferedDurationUs < maxOf(aheadFloorUs, targetUs, moreUs) && roomFor(parameters.playerId)
+        return parameters.bufferedDurationUs < maxOf(maxOf(aheadFloorUs, reserveUs), targetUs, moreUs) && roomFor(parameters.playerId)
     }
 
     override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean {
