@@ -953,7 +953,7 @@ internal fun HomePane(
                     }
 
                     // Right below the carousel, or at the top of the rows without one.
-                    if (touch && !touchLandscape && topNotice == null) {
+                    if (touch && !touchLandscape && carousel && topNotice == null) {
                         item(key = "discovery-library", contentType = "discovery-library") {
                             DiscoveryEntry(Modifier.padding(start = start, end = rowEnd), onPlayNow, onHoldMedia)
                         }
@@ -1294,6 +1294,9 @@ internal fun HomePane(
                                     modifier = Modifier.padding(top = 16.dp), found = keepPlace.found, offer = keepPlace.offer,
                                     onUseOffer = keepPlace::useOffer, offerGate = offerGate, onSeen = keepPlace::shown,
                                 )
+                            }
+                            if (touch && !touchLandscape && !carousel && isFirst && topNotice == null) {
+                                DiscoveryEntry(Modifier.padding(start = start, end = rowEnd, top = 8.dp), onPlayNow, onHoldMedia)
                             }
                             // Under Continue watching, or under the first row when there is none.
                             if (sponsorCard && sponsor != null && row === (listed.firstOrNull { it is HomeRow.Continue } ?: listed.firstOrNull())) {
@@ -2341,9 +2344,9 @@ private fun TileRow(
     }
     LazyRow(
         state = row,
-        // The row runs to the screen's edge; the clearance is room after its last card, not a cut.
-        modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(start = start, end = if (endClearance > 0.dp) endClearance + 8.dp else end),
+        // Reserve the avatar strip outside the scroll viewport, including mid-swipe and RTL.
+        modifier = modifier.fillMaxWidth().padding(end = endClearance),
+        contentPadding = PaddingValues(start = start, end = if (endClearance > 0.dp) 8.dp else end),
         horizontalArrangement = Arrangement.spacedBy(TILE_GAP_TOUCH),
         content = content,
     )
