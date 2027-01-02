@@ -79,6 +79,7 @@ data class WatchLaterRecord(
         miniThumbnail = null,
         date = 0,
         fileName = fileName.ifEmpty { title },
+        canBeSaved = fileId > 0,
     )
 
     internal fun encode(): String = listOfNotNull(
@@ -108,7 +109,7 @@ data class WatchLaterRecord(
         fun of(item: MediaItem, chatTitle: String, addedAt: Long) = WatchLaterRecord(
             chatId = item.chatId,
             messageId = item.messageId,
-            fileId = item.fileId,
+            fileId = if (item.canBeSaved) item.fileId else 0,
             title = item.title,
             fileName = item.fileName,
             chatTitle = chatTitle,
@@ -125,7 +126,7 @@ data class WatchLaterRecord(
         fun ofShow(series: Series, chatTitle: String, addedAt: Long, anchor: MediaItem = series.cover) = WatchLaterRecord(
             chatId = anchor.chatId,
             messageId = anchor.messageId,
-            fileId = anchor.fileId,
+            fileId = if (anchor.canBeSaved) anchor.fileId else 0,
             title = series.title,
             fileName = anchor.fileName.ifEmpty { anchor.title },
             chatTitle = chatTitle,

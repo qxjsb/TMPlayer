@@ -179,7 +179,16 @@ object MediaMapper {
         val item = video(message)
             ?.let { if (topic != 0) it.copy(topicId = topic) else it }
             ?.let { if (message.mediaAlbumId != 0L) it.copy(albumId = message.mediaAlbumId) else it }
-            ?.copy(senderId = senderOf(message.senderId))
+            ?.copy(
+                senderId = senderOf(message.senderId),
+                audience = message.interactionInfo?.let { info ->
+                    Audience(
+                        info.viewCount,
+                        info.reactions?.reactions?.sumOf { it.totalCount } ?: 0,
+                        info.replyInfo?.replyCount ?: 0,
+                    )
+                },
+            )
             ?.let { if (marked) it.copy(sensitive = true) else it }
             ?: return null
         return when (ContentProtection.verdict(message.canBeSaved, chatProtected, selfDestructs = false)) {

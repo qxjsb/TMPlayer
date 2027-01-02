@@ -786,7 +786,7 @@ class TdByteWindowTest {
             downloads.add(DownloadReq(fileId, offset, limit))
             return TdCallResult.Ok(snap(fileId))
         }
-        override suspend fun cancelDownloadFile(fileId: Int, onlyIfPending: Boolean) = Unit
+        override suspend fun cancelDownloadFile(fileId: Int, onlyIfPending: Boolean) { cancels.incrementAndGet() }
         override suspend fun deleteFile(fileId: Int) = Unit
     }
 
@@ -894,6 +894,9 @@ class TdByteWindowTest {
     @Test
     fun `a wait with nothing arriving asks again three times then gives up`() = runBlocking {
         fastClock()
+        // Three asks by 24 s. Counting only at the 60 s deadline hid a timer reset
+        // that delayed the second and third asks until 24 and 48 s.
+        TdByteWindow.stallTimeoutMs = 27_000
         try {
             val calls = DeadLineCalls()
             val window = TdByteWindow(calls, Any())
@@ -964,8 +967,11 @@ class TdByteWindowTest {
             val window = TdByteWindow(calls, Any())
             window.watch(33)
             window.lookUp()
+            val before = calls.downloads.size
             val e = runCatching { window.awaitBytesAt(1_500_000L) }.exceptionOrNull()
             assertTrue(e is LineDownException)
+            assertEquals(before, calls.downloads.size)
+            assertEquals(0, calls.cancels.get())
         } finally {
             slowClock()
         }

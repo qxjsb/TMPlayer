@@ -233,6 +233,8 @@ class TelegramWritesPolicyTest {
          * the scan above.
          */
         val ALLOWED: Map<String, Set<String>> = mapOf(
+            // A confirmed private bot search sends one text query to the verified bot. Refresh only reads.
+            "data/BotGateway.kt" to setOf("sendMessage"),
             // The sync file in Saved Messages, opt in, only its own file messages.
             "data/ResumeSync.kt" to setOf("sendMessage", "editMessageMedia", "editMessageText", "deleteMessages", "pinChatMessage"),
             // The settings backup file, on the viewer's press.

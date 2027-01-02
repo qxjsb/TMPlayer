@@ -108,6 +108,18 @@ class AheadFirstLoadControlTest {
     }
 
     @Test
+    fun reserveLoadsBeyondTheNormalByteTargetWithoutDelayingStart() {
+        val control = buildControl(250, targetBufferBytes = 64 * 1024)
+        control.getAllocator(playerId).allocate()
+        assertFalse(control.shouldContinueLoading(params(6_000)))
+        control.streamReserve(12_000)
+        assertTrue(control.shouldContinueLoading(params(6_000)))
+        assertTrue(control.shouldStartPlayback(params(250)))
+        control.resetForNewItem()
+        assertFalse(control.shouldContinueLoading(params(6_000)))
+    }
+
+    @Test
     fun mostWaitedIsTheLargestWaitAStartMayAskFor() {
         val control = buildControl(AheadFirstLoadControl.INITIAL_PHONE_MS)
         control.rebufferTarget(1_500_000)
